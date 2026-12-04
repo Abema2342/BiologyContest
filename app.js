@@ -10,6 +10,15 @@ let currentQIndex = 0;
 let userAnswers = {};
 let editingContext = null;
 
+// Переменные для редактора картинок
+let ilCanvas = null;
+let ilCtx = null;
+let ilImage = null;
+let ilCurrentTool = 'draw';
+let ilStrokes = [];
+let ilLabels = [];
+let ilIsDrawing = false;
+
 // === ШАФЛ (Fisher-Yates) ===
 function shuffle(array) {
     const arr = [...array];
@@ -84,6 +93,27 @@ async function updateSubmissionStatus(submissionId, status) {
 
 async function submitForModeration(question, answer) {
     if (!currentUser) return;
+    
+    let correctAnswerText = "";
+    
+    // Формируем эталон в зависимости от типа вопроса
+    if (question.type === 'table_fill') {
+        correctAnswerText = question.rows.map(r => r.cells.map(c => c.value).join(' / ')).join('; ');
+    } 
+    else if (question.type === 'image_labeling') {
+        // Собираем ответы для каждой метки (1: ответ; 2: ответ...)
+        correctAnswerText = (question.labels || []).map((lbl, i) => {
+            const ans = lbl.accepted_answers && lbl.accepted_answers.length > 0 
+                ? lbl.accepted_answers[0] 
+                : '?';
+            return `${i + 1}: ${ans}`;
+        }).join('; ');
+    } 
+    else {
+        // Для text_input и других типов
+        correctAnswerText = (question.accepted_answers || []).join(', ');
+    }
+
     const submission = {
         id: `sub_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
         questionId: question.id,
@@ -92,17 +122,18 @@ async function submitForModeration(question, answer) {
         userId: currentUser.login,
         userName: currentUser.name,
         answer: answer,
-        correctAnswer: question.type === 'table_fill'
-            ? question.rows.map(r => r.cells.map(c => c.value).join(' / ')).join('; ')
-            : (question.accepted_answers || []).join(', '),
+        correctAnswer: correctAnswerText, // Теперь здесь будет правильный текст
         timestamp: new Date().toISOString(),
         status: "pending"
     };
+    
     try {
         const subs = await loadSubmissions();
         subs.push(submission);
         await apiPut('submissions', JSON.stringify(subs, null, 2));
-    } catch (e) { console.error("Ошибка отправки на модерацию:", e); }
+    } catch (e) { 
+        console.error("Ошибка отправки на модерацию:", e); 
+    }
 }
 
 // === ЗАГРУЗКА ДАННЫХ ===
@@ -290,6 +321,26 @@ function renderQ() {
             html += `</tr>`;
         });
         html += `</tbody></table>`;
+    } else if (q.type === "image_labeling") {
+        html += `<div class="image-labeling-container">`;
+        html += `<img src="${q.image_url}" class="labeling-image" alt="${q.text}">`;
+        q.labels.forEach((lbl, idx) => {
+            const num = idx + 1;
+            html += `<div class="label-marker" style="left:${lbl.x}%; top:${lbl.y}%;">${num}</div>`;
+        });
+        html += `</div><div class="labeling-inputs">`;
+        q.labels.forEach((lbl, idx) => {
+            const num = idx + 1;
+            const key = `${q.id}_label_${idx}`;
+            const val = (userAnswers[q.id] && userAnswers[q.id][key]) || "";
+            html += `<div class="label-input-row">
+                        <span class="label-number">${num}.</span>
+                        <input type="text" class="text-input" value="${val}"
+                               placeholder="Что обозначено цифрой ${num}?"
+                               oninput="saveLabelAnswer('${q.id}', '${key}', this.value)">
+                     </div>`;
+        });
+        html += `</div>`;
     }
     html += "</div>";
     document.getElementById("q-container").innerHTML = html;
@@ -320,6 +371,11 @@ function saveAnswerText(qId, val) {
 }
 
 function saveTableAnswer(qId, key, val) {
+    if (!userAnswers[qId]) userAnswers[qId] = {};
+    userAnswers[qId][key] = String(val);
+}
+
+function saveLabelAnswer(qId, key, val) {
     if (!userAnswers[qId]) userAnswers[qId] = {};
     userAnswers[qId][key] = String(val);
 }
@@ -407,6 +463,28 @@ async function finishTest() {
             await submitForModeration(q, ans);
             detailText += " | Ожидает проверки";
         }
+        else if (q.type === "image_labeling" && ans) {
+            let correctLabels = 0;
+            let totalLabels = q.labels ? q.labels.length : 0;
+            q.labels.forEach((lbl, idx) => {
+                const key = `${q.id}_label_${idx}`;
+                const userVal = (ans[key] || "").toLowerCase().trim();
+                let isMatch = false;
+                if (lbl.accepted_answers && Array.isArray(lbl.accepted_answers)) {
+                    isMatch = lbl.accepted_answers.some(acc => acc.toLowerCase().trim() === userVal);
+                } else if (lbl.correct_answer) {
+                    isMatch = lbl.correct_answer.toLowerCase().trim() === userVal;
+                }
+                if (isMatch) correctLabels++;
+            });
+            if (totalLabels > 0) {
+                earnedPoints = Math.round((correctLabels / totalLabels) * q.points);
+                if (correctLabels === totalLabels) isCorrect = true;
+            }
+            detailText = `Верно подписей: ${correctLabels}/${totalLabels}`;
+            await submitForModeration(q, ans);
+            detailText += " | Ожидает проверки";
+        }
 
         score += earnedPoints;
 
@@ -427,7 +505,7 @@ async function finishTest() {
     if (container) {
         let html = '<ul class="tasks-list">';
         reviewItems.forEach(item => {
-            let typeName = item.type === 'multiple_choice' ? "[Выбор]" : item.type === 'text_input' ? "[Текст]" : "[Таблица]";
+            let typeName = item.type === 'multiple_choice' ? "[Выбор]" : item.type === 'text_input' ? "[Текст]" : item.type === 'table_fill' ? "[Таблица]" : "[Картинка]";
             const statusClass = item.isCorrect ? "status-correct" : "status-wrong";
             html += `
                 <li class="tasks-item ${statusClass}">
@@ -557,7 +635,7 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                 html += `<h4 class="task-category-header">${cat.name}</h4>`;
                 html += '<ul class="tasks-list">';
                 cat.questions.forEach((q, qIndexInCat) => {
-                    let typeName = q.type === 'multiple_choice' ? "[Выбор]" : q.type === 'text_input' ? "[Текст]" : "[Таблица]";
+                    let typeName = q.type === 'multiple_choice' ? "[Выбор]" : q.type === 'text_input' ? "[Текст]" : q.type === 'table_fill' ? "[Таблица]" : "[Картинка]";
                     let statusClass = "";
                     const savedAns = userHistory[q.id];
                     if (savedAns !== undefined) {
@@ -601,6 +679,28 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                                 });
                                 isCorrect = (totalCells > 0 && correctCells === totalCells);
                             }
+                        } else if (q.type === 'image_labeling') {
+                            const approvedSub = submissions.find(s =>
+                                s.questionId === q.id && s.userId === currentUser?.login && s.status === 'approved'
+                            );
+                            if (approvedSub) {
+                                isCorrect = true;
+                            } else if (savedAns && q.labels) {
+                                let correctLabels = 0;
+                                let totalLabels = q.labels.length;
+                                q.labels.forEach((lbl, idx) => {
+                                    const key = `${q.id}_label_${idx}`;
+                                    const userVal = (savedAns[key] || "").toLowerCase().trim();
+                                    let isMatch = false;
+                                    if (lbl.accepted_answers && Array.isArray(lbl.accepted_answers)) {
+                                        isMatch = lbl.accepted_answers.some(acc => acc.toLowerCase().trim() === userVal);
+                                    } else if (lbl.correct_answer) {
+                                        isMatch = lbl.correct_answer.toLowerCase().trim() === userVal;
+                                    }
+                                    if (isMatch) correctLabels++;
+                                });
+                                isCorrect = (totalLabels > 0 && correctLabels === totalLabels);
+                            }
                         }
                         statusClass = isCorrect ? "status-correct" : "status-wrong";
                     }
@@ -610,6 +710,9 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                     html += `<span class="task-points">${q.points} балл</span>`;
                     if (isAdmin) {
                         html += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-nav" style="background:#ffc107; color:black; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">Изменить</button>`;
+                        if ((q.type === 'text_input' || q.type === 'table_fill' || q.type === 'image_labeling') && savedAns !== undefined) {
+                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-nav" style="background:#17a2b8; color:white; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">🔍 Проверить</button>`;
+                        }
                         html += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-nav" style="background:#d9534f; color:white; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">Удалить</button>`;
                     }
                     html += `</div></li>`;
@@ -707,6 +810,24 @@ function fillSpecificFields(q) {
                 rowsList.appendChild(div);
             });
         }
+    } else if (q.type === 'image_labeling') {
+        document.getElementById('il-image-url').value = q.image_url || '';
+        if (q.image_url) {
+            loadImageForEditing();
+            setTimeout(() => {
+                ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
+                drawIlCanvas();
+                updateIlLabelsList();
+                setTimeout(() => {
+                    const inputs = document.querySelectorAll('.il-label-answer');
+                    (q.labels || []).forEach((lbl, idx) => {
+                        if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
+                            inputs[idx].value = lbl.accepted_answers[0];
+                        }
+                    });
+                }, 200);
+            }, 500);
+        }
     }
 }
 
@@ -764,6 +885,27 @@ function toggleTaskFields() {
         html = `<h4>Проверка ответа</h4><label>Разрешённые ответы (через запятую):</label><input type="text" id="ti-accepted" placeholder="ответ1, ответ2" class="text-input">`;
     } else if (type === 'table_fill') {
         html = `<h4>Структура таблицы</h4><label>Заголовки колонок (через запятую):</label><input type="text" id="tf-headers" placeholder="Колонка 1, Колонка 2" class="text-input"><div id="tf-rows-list"></div><button onclick="addTfRow()" class="btn-nav">+ Добавить строку данных</button>`;
+    } else if (type === 'image_labeling') {
+        html = `
+            <h4>Изображение и метки</h4>
+            <label>URL изображения:</label>
+            <input type="text" id="il-image-url" placeholder="https://..." class="text-input">
+            <button onclick="loadImageForEditing()" class="btn-nav" style="margin-top:5px;">Загрузить изображение</button>
+            <div id="il-canvas-container" style="display:none; margin-top:15px; border:1px solid var(--border-input); border-radius:6px; overflow:hidden;">
+                <canvas id="il-canvas" style="width:100%; cursor:crosshair;"></canvas>
+                <div style="padding:10px; background:var(--bg-button); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <label>Цвет маркера:</label>
+                    <input type="color" id="il-color" value="#dc3545" style="width:40px; height:30px; border:none; cursor:pointer;">
+                    <label>Размер кисти:</label>
+                    <input type="range" id="il-brush-size" min="1" max="20" value="3" style="width:100px;">
+                    <button onclick="setIlTool('draw')" class="btn-nav" id="il-tool-draw">✏️ Рисовать</button>
+                    <button onclick="setIlTool('place')" class="btn-nav" id="il-tool-place">📍 Поставить метку</button>
+                    <button onclick="undoIlStroke()" class="btn-nav">↩ Отменить</button>
+                    <button onclick="clearIlCanvas()" class="btn-nav" style="color:red;">🗑 Очистить</button>
+                </div>
+                <div id="il-labels-list" style="padding:10px; max-height:200px; overflow-y:auto;"></div>
+            </div>
+        `;
     }
     container.innerHTML = html;
 }
@@ -861,6 +1003,22 @@ async function saveNewQuestion() {
                 if (rowData.cells.some(c => c.value !== "" || c.is_hint)) questionObj.rows.push(rowData);
             });
             if (questionObj.rows.length === 0) throw new Error("Все строки пустые");
+        } else if (type === 'image_labeling') {
+            const imageUrl = document.getElementById('il-image-url').value.trim();
+            if (!imageUrl) throw new Error("Укажите URL изображения");
+            questionObj.image_url = imageUrl;
+            const answerInputs = document.querySelectorAll('.il-label-answer');
+            questionObj.labels = ilLabels.map((lbl, idx) => {
+                const answerInput = answerInputs[idx];
+                const answer = answerInput ? answerInput.value.trim() : "";
+                return {
+                    x: lbl.x,
+                    y: lbl.y,
+                    color: lbl.color,
+                    accepted_answers: answer ? [answer.toLowerCase()] : []
+                };
+            });
+            if (questionObj.labels.length === 0) throw new Error("Поставьте хотя бы одну метку на изображении");
         }
         const data = JSON.parse(await apiGet('questions'));
         if (editingContext) {
@@ -890,7 +1048,7 @@ async function saveNewQuestion() {
     }
 }
 
-// === МОДЕРАЦИЯ ===
+// === МОДЕРАЦИЯ: ВКЛАДКА АДМИНА И МОДАЛЬНОЕ ОКНО ===
 let currentModerationFilter = 'pending';
 
 async function openModeration() {
@@ -918,7 +1076,7 @@ async function renderModeration() {
                     <span><strong>${sub.userName}</strong> (${sub.userId})</span>
                     <span>${new Date(sub.timestamp).toLocaleString('ru-RU')} | ${statusLabel}</span>
                 </div>
-                <div class="moderation-question">[${sub.questionType === 'table_fill' ? 'Таблица' : 'Текст'}] ${sub.questionText}</div>
+                <div class="moderation-question">[${sub.questionType === 'table_fill' ? 'Таблица' : sub.questionType === 'image_labeling' ? 'Картинка' : 'Текст'}] ${sub.questionText}</div>
                 <div style="font-size:12px; color:var(--text-light); margin-bottom:5px;">Ответ ученика:</div>
                 <div class="moderation-answer">${formatAnswer(sub.answer, sub.questionType)}</div>
                 <div style="font-size:12px; color:var(--text-light); margin-bottom:5px;">Эталон:</div>
@@ -936,7 +1094,7 @@ async function renderModeration() {
 }
 
 function formatAnswer(answer, type) {
-    if (type === 'table_fill' && typeof answer === 'object') {
+    if ((type === 'table_fill' || type === 'image_labeling') && typeof answer === 'object') {
         return Object.entries(answer).map(([k, v]) => `${k}: ${v}`).join('<br>');
     }
     return String(answer);
@@ -968,6 +1126,213 @@ async function updateModerationBadge() {
             badge.style.display = 'none';
         }
     }
+}
+
+// Модальное окно проверки конкретного вопроса
+async function openQuestionModeration(questionId, questionType) {
+    const subs = await loadSubmissions();
+    const pendingForQ = subs.filter(s => s.questionId == questionId && s.status === 'pending');
+    
+    if (pendingForQ.length === 0) {
+        alert("Нет ответов, ожидающих проверки для этого вопроса.");
+        return;
+    }
+
+    let modalHtml = `
+        <div id="mod-modal-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; display:flex; align-items:center; justify-content:center;">
+            <div style="background:var(--bg-container); padding:20px; border-radius:8px; max-width:600px; width:90%; max-height:80vh; overflow-y:auto; box-shadow:0 4px 20px rgba(0,0,0,0.3);">
+                <h3 style="margin-top:0; color:var(--accent);">Проверка ответов</h3>
+                <p style="font-size:13px; color:var(--text-light); margin-bottom:15px;">Найдено ${pendingForQ.length} ответов для проверки</p>
+    `;
+
+    pendingForQ.forEach(sub => {
+        modalHtml += `
+            <div class="moderation-card status-pending" style="margin-bottom:15px;">
+                <div class="moderation-header">
+                    <span><strong>${sub.userName}</strong> (${sub.userId})</span>
+                    <span>${new Date(sub.timestamp).toLocaleString('ru-RU')}</span>
+                </div>
+                <div style="font-size:12px; color:var(--text-light); margin-bottom:5px;">Ответ ученика:</div>
+                <div class="moderation-answer">${formatAnswer(sub.answer, sub.questionType)}</div>
+                <div style="font-size:12px; color:var(--text-light); margin-bottom:5px;">Эталон:</div>
+                <div class="moderation-answer" style="background:var(--bg-status-correct);">${sub.correctAnswer}</div>
+                <div class="moderation-actions">
+                    <button onclick="handleQuestionModeration('${sub.id}', 'approved', '${questionId}')" class="btn-approve">✓ Принять</button>
+                    <button onclick="handleQuestionModeration('${sub.id}', 'rejected', '${questionId}')" class="btn-reject">✗ Отклонить</button>
+                </div>
+            </div>
+        `;
+    });
+
+    modalHtml += `
+                <button onclick="closeModModal()" class="btn-nav" style="width:100%; margin-top:10px;">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+async function handleQuestionModeration(submissionId, status, questionId) {
+    await updateSubmissionStatus(submissionId, status);
+    // Обновляем список заданий чтобы статус изменился
+    let userHistory = currentUser ? await loadUserHistory(currentUser.login) : {};
+    let submissions = await loadSubmissions();
+    loadAndRenderTasks(userHistory, submissions);
+    closeModModal();
+}
+
+function closeModModal() {
+    const overlay = document.getElementById('mod-modal-overlay');
+    if (overlay) overlay.remove();
+}
+
+// === ЛОГИКА КАНВАСА ДЛЯ РЕДАКТОРА КАРТИНОК ===
+function loadImageForEditing() {
+    const url = document.getElementById('il-image-url').value.trim();
+    if (!url) { alert("Укажите URL изображения"); return; }
+    
+    const container = document.getElementById('il-canvas-container');
+    container.style.display = 'block';
+    
+    ilCanvas = document.getElementById('il-canvas');
+    if (!ilCanvas) {
+        ilCanvas = document.createElement('canvas');
+        ilCanvas.id = 'il-canvas';
+        ilCanvas.style.width = '100%';
+        ilCanvas.style.cursor = 'crosshair';
+        container.insertBefore(ilCanvas, container.firstChild);
+    }
+    
+    ilCtx = ilCanvas.getContext('2d');
+    ilStrokes = [];
+    ilLabels = [];
+    
+    ilCanvas.onmousedown = (e) => {
+        const coords = getIlCoords(e);
+        if (ilCurrentTool === 'place') {
+            const color = document.getElementById('il-color').value;
+            ilLabels.push({ x: coords.px, y: coords.py, color, number: ilLabels.length + 1 });
+            drawIlCanvas();
+            updateIlLabelsList();
+        } else {
+            ilIsDrawing = true;
+            ilStrokes.push({
+                color: document.getElementById('il-color').value,
+                size: parseInt(document.getElementById('il-brush-size').value),
+                points: [{ x: coords.x, y: coords.y }]
+            });
+        }
+    };
+
+    ilCanvas.onmousemove = (e) => {
+        if (!ilIsDrawing || ilCurrentTool !== 'draw') return;
+        const coords = getIlCoords(e);
+        ilStrokes[ilStrokes.length - 1].points.push({ x: coords.x, y: coords.y });
+        drawIlCanvas();
+    };
+
+    ilCanvas.onmouseup = () => { ilIsDrawing = false; };
+    ilCanvas.onmouseleave = () => { ilIsDrawing = false; };
+    
+    ilImage = new Image();
+    ilImage.crossOrigin = "Anonymous";
+    ilImage.onload = () => {
+        resizeIlCanvas();
+        drawIlCanvas();
+        updateIlLabelsList();
+    };
+    ilImage.onerror = () => { alert("Не удалось загрузить изображение."); };
+    ilImage.src = url;
+}
+
+function resizeIlCanvas() {
+    if (!ilImage || !ilCanvas) return;
+    const containerWidth = ilCanvas.parentElement.clientWidth;
+    const scale = containerWidth / ilImage.naturalWidth;
+    ilCanvas.width = containerWidth;
+    ilCanvas.height = ilImage.naturalHeight * scale;
+    drawIlCanvas();
+}
+
+function drawIlCanvas() {
+    if (!ilCtx || !ilImage) return;
+    ilCtx.clearRect(0, 0, ilCanvas.width, ilCanvas.height);
+    ilCtx.drawImage(ilImage, 0, 0, ilCanvas.width, ilCanvas.height);
+    
+    ilStrokes.forEach(stroke => {
+        ilCtx.strokeStyle = stroke.color;
+        ilCtx.lineWidth = stroke.size;
+        ilCtx.lineCap = 'round';
+        ilCtx.beginPath();
+        stroke.points.forEach((p, i) => {
+            if (i === 0) ilCtx.moveTo(p.x, p.y);
+            else ilCtx.lineTo(p.x, p.y);
+        });
+        ilCtx.stroke();
+    });
+    
+    ilLabels.forEach((lbl, idx) => {
+        const x = (lbl.x / 100) * ilCanvas.width;
+        const y = (lbl.y / 100) * ilCanvas.height;
+        ilCtx.fillStyle = lbl.color;
+        ilCtx.beginPath();
+        ilCtx.arc(x, y, 15, 0, Math.PI * 2);
+        ilCtx.fill();
+        ilCtx.fillStyle = '#fff';
+        ilCtx.font = 'bold 14px sans-serif';
+        ilCtx.textAlign = 'center';
+        ilCtx.textBaseline = 'middle';
+        ilCtx.fillText(idx + 1, x, y);
+    });
+}
+
+function setIlTool(tool) {
+    ilCurrentTool = tool;
+    document.getElementById('il-tool-draw').style.background = tool === 'draw' ? 'var(--accent)' : '';
+    document.getElementById('il-tool-draw').style.color = tool === 'draw' ? '#fff' : '';
+    document.getElementById('il-tool-place').style.background = tool === 'place' ? 'var(--accent)' : '';
+    document.getElementById('il-tool-place').style.color = tool === 'place' ? '#fff' : '';
+}
+
+function getIlCoords(e) {
+    const rect = ilCanvas.getBoundingClientRect();
+    const scaleX = ilCanvas.width / rect.width;
+    const scaleY = ilCanvas.height / rect.height;
+    return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY,
+        px: ((e.clientX - rect.left) / rect.width) * 100,
+        py: ((e.clientY - rect.top) / rect.height) * 100
+    };
+}
+
+function undoIlStroke() {
+    ilStrokes.pop();
+    drawIlCanvas();
+}
+
+function clearIlCanvas() {
+    if (confirm("Очистить все рисунки и метки?")) {
+        ilStrokes = [];
+        ilLabels = [];
+        drawIlCanvas();
+        updateIlLabelsList();
+    }
+}
+
+function updateIlLabelsList() {
+    const list = document.getElementById('il-labels-list');
+    if (!list) return;
+    let html = '<h5>Метки (укажите правильные ответы):</h5>';
+    ilLabels.forEach((lbl, idx) => {
+        html += `<div style="margin-bottom:8px; padding:8px; background:var(--bg-input); border-radius:4px;">
+            <strong>Метка ${idx + 1}</strong> (цвет: <span style="color:${lbl.color};">●</span>)<br>
+            <input type="text" class="text-input il-label-answer" data-idx="${idx}" 
+                   placeholder="Правильный ответ для метки ${idx+1}" style="margin-top:5px;">
+        </div>`;
+    });
+    list.innerHTML = html;
 }
 
 // === ТЕМА ===
