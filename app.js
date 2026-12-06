@@ -29,22 +29,30 @@ function shuffle(array) {
     return arr;
 }
 
-// === ТРАНСПОРТ ===
+// === ТРАНСПОРТ (ВСЕ ЧЕРЕЗ ВОРКЕР) ===
+
 async function apiGet(route) {
     const r = await fetch(`${WORKER_URL}/api/${route}`);
     if (!r.ok) throw new Error(`GET ${route}: ${r.status} ${await r.text()}`);
     return r.text();
 }
 
-async function apiPut(route, contentStr) {
-    const r = await fetch(`${WORKER_URL}/api/${route}`, {
+// Универсальная функция сохранения через PUT воркера
+async function apiPut(route, content) {
+    const response = await fetch(`${WORKER_URL}/api/${route}`, {
         method: "PUT",
-        headers: { "X-Admin-Key": ADMIN_KEY, "Content-Type": "text/plain;charset=UTF-8" },
-        body: contentStr
+        headers: {
+            "X-Admin-Key": ADMIN_KEY,
+            "Content-Type": "application/json"
+        },
+        body: content // Воркер сам сделает base64
     });
-    const txt = await r.text();
-    if (!r.ok) throw new Error(txt);
-    return txt;
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Save failed: ${response.status} ${errorText}`);
+    }
+    return await response.json();
 }
 
 async function apiPost(route, bodyObj) {
@@ -72,7 +80,8 @@ async function loadUserHistory(login) {
 
 async function saveUserHistory(login, historyData) {
     try {
-        await apiPut(`results/${login}`, JSON.stringify(historyData, null, 2));
+        // Сохраняем в results/{login}.json через воркер
+        await apiPut(`results/${login}.json`, JSON.stringify(historyData, null, 2));
     } catch (e) { console.error("Ошибка сохранения истории:", e); }
 }
 
@@ -96,12 +105,10 @@ async function submitForModeration(question, answer) {
     
     let correctAnswerText = "";
     
-    // Формируем эталон в зависимости от типа вопроса
     if (question.type === 'table_fill') {
         correctAnswerText = question.rows.map(r => r.cells.map(c => c.value).join(' / ')).join('; ');
     } 
     else if (question.type === 'image_labeling') {
-        // Собираем ответы для каждой метки (1: ответ; 2: ответ...)
         correctAnswerText = (question.labels || []).map((lbl, i) => {
             const ans = lbl.accepted_answers && lbl.accepted_answers.length > 0 
                 ? lbl.accepted_answers[0] 
@@ -110,7 +117,6 @@ async function submitForModeration(question, answer) {
         }).join('; ');
     } 
     else {
-        // Для text_input и других типов
         correctAnswerText = (question.accepted_answers || []).join(', ');
     }
 
@@ -122,17 +128,39 @@ async function submitForModeration(question, answer) {
         userId: currentUser.login,
         userName: currentUser.name,
         answer: answer,
-        correctAnswer: correctAnswerText, // Теперь здесь будет правильный текст
+        correctAnswer: correctAnswerText,
         timestamp: new Date().toISOString(),
         status: "pending"
     };
     
-    try {
-        const subs = await loadSubmissions();
-        subs.push(submission);
-        await apiPut('submissions', JSON.stringify(subs, null, 2));
-    } catch (e) { 
-        console.error("Ошибка отправки на модерацию:", e); 
+    // Retry логика для обработки конфликтов на стороне воркера
+    const maxRetries = 3;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+            // 1. Читаем актуальный список
+            const subs = await loadSubmissions();
+            // 2. Добавляем новый
+            subs.push(submission);
+            // 3. Пишем обратно в submissions/submissions.json
+            // Воркер сам получит свежий SHA перед записью
+            await apiPut('submissions/submissions.json', JSON.stringify(subs, null, 2));
+            
+            console.log('Успешно отправлено на модерацию');
+            return;
+            
+        } catch (e) {
+            console.warn(`Попытка ${attempt} не удалась:`, e.message);
+            
+            // Если конфликт (409 от GitHub внутри воркера) или другая временная ошибка
+            if ((e.message.includes('409') || e.message.toLowerCase().includes('conflict')) && attempt < maxRetries) {
+                console.log(`Конфликт версий. Ждём ${attempt * 1000}мс и повторяем...`);
+                await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+                continue;
+            }
+            
+            console.error("Критическая ошибка отправки на модерацию:", e);
+            return; 
+        }
     }
 }
 
@@ -550,7 +578,7 @@ async function saveToGithub() {
     const statusEl = document.getElementById("save-status");
     try { JSON.parse(content); } catch { statusEl.innerText = "Ошибка: невалидный JSON"; statusEl.style.color = "red"; return; }
     try {
-        await apiPut("questions", content);
+        await apiPut("tasks/questions.json", content);
         statusEl.innerText = "Сохранено"; statusEl.style.color = "green";
     } catch (e) { statusEl.innerText = "Ошибка: " + e.message; statusEl.style.color = "red"; }
 }
@@ -586,7 +614,7 @@ async function addAndSaveAccount() {
     if (users.some(u => u.login === login)) { statusEl.innerText = "Такой логин уже существует"; statusEl.style.color = "red"; return; }
     users.push({ login, password: pass, name, role });
     try {
-        await apiPut("users", JSON.stringify(users, null, 2));
+        await apiPut("profiles/users.json", JSON.stringify(users, null, 2));
         statusEl.innerText = "Добавлено и сохранено"; statusEl.style.color = "green";
         openAccountsManager();
     } catch (e) { statusEl.innerText = "Ошибка сохранения: " + e.message; statusEl.style.color = "red"; }
@@ -597,7 +625,7 @@ async function deleteAccount(index) {
     let users;
     try { users = JSON.parse(await apiGet("users")); } catch (e) { alert("Ошибка: " + e.message); return; }
     users.splice(index, 1);
-    try { await apiPut("users", JSON.stringify(users, null, 2)); openAccountsManager(); } catch (e) { alert("Ошибка: " + e.message); }
+    try { await apiPut("profiles/users.json", JSON.stringify(users, null, 2)); openAccountsManager(); } catch (e) { alert("Ошибка: " + e.message); }
 }
 
 // === ВКЛАДКА ЗАДАНИЯ ===
@@ -734,7 +762,7 @@ async function deleteQuestion(categoryId, questionIndex) {
         const catIndex = data.categories.findIndex(c => c.id === categoryId);
         if (catIndex === -1) { alert("Категория не найдена."); return; }
         data.categories[catIndex].questions.splice(questionIndex, 1);
-        await apiPut('questions', JSON.stringify(data, null, 2));
+        await apiPut('tasks/questions.json', JSON.stringify(data, null, 2));
         let userHistory = currentUser ? await loadUserHistory(currentUser.login) : {};
         loadAndRenderTasks(userHistory);
     } catch (e) { alert("Ошибка: " + e.message); }
@@ -1037,7 +1065,7 @@ async function saveNewQuestion() {
             if (!cat) { cat = { id: category.toLowerCase().replace(/\s+/g, '_'), name: category, questions: [] }; data.categories.push(cat); }
             cat.questions.push(questionObj);
         }
-        await apiPut('questions', JSON.stringify(data, null, 2));
+        await apiPut('tasks/questions.json', JSON.stringify(data, null, 2));
         statusEl.innerText = editingContext ? "Вопрос обновлён!" : "Вопрос добавлен!";
         statusEl.style.color = "green";
         setTimeout(() => { editingContext = null; resetFormUI(); toggleAddForm(false); openTasksList(); }, 1000);
