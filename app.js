@@ -837,25 +837,34 @@ function fillSpecificFields(q) {
                 rowsList.appendChild(div);
             });
         }
-    } else if (q.type === 'image_labeling') {
-        document.getElementById('il-image-url').value = q.image_url || '';
-        if (q.image_url) {
-            loadImageForEditing();
+	} else if (q.type === 'image_labeling') {
+    document.getElementById('il-image-url').value = q.image_url || '';
+    if (q.image_url) {
+        loadImageForEditing();
+        setTimeout(() => {
+            // Восстанавливаем метки
+            ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
+            
+            // ВОССТАНАВЛИВАЕМ ШТРИХИ (РИСУНКИ)
+            ilStrokes = (q.strokes || []).map(stroke => ({
+                color: stroke.color,
+                size: stroke.size,
+                points: stroke.points.map(p => ({ x: p.x, y: p.y }))
+            }));
+            
+            drawIlCanvas();
+            updateIlLabelsList();
             setTimeout(() => {
-                ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
-                drawIlCanvas();
-                updateIlLabelsList();
-                setTimeout(() => {
-                    const inputs = document.querySelectorAll('.il-label-answer');
-                    (q.labels || []).forEach((lbl, idx) => {
-                        if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
-                            inputs[idx].value = lbl.accepted_answers[0];
-                        }
-                    });
-                }, 200);
-            }, 500);
-        }
+                const inputs = document.querySelectorAll('.il-label-answer');
+                (q.labels || []).forEach((lbl, idx) => {
+                    if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
+                        inputs[idx].value = lbl.accepted_answers[0];
+                    }
+                });
+            }, 200);
+        }, 500);
     }
+}
 }
 
 function toggleAddForm(forceOpen = false) {
@@ -881,6 +890,13 @@ function resetFormUI() {
     document.getElementById('dynamic-fields-container').innerHTML = '';
     const statusEl = document.getElementById('task-status');
     if (statusEl) statusEl.innerText = '';
+    
+    // СБРАСЫВАЕМ ДАННЫЕ КАНВАСА
+    ilStrokes = [];
+    ilLabels = [];
+    ilCanvas = null;
+    ilCtx = null;
+    ilImage = null;
 }
 
 function toggleTaskFields() {
@@ -1030,23 +1046,31 @@ async function saveNewQuestion() {
                 if (rowData.cells.some(c => c.value !== "" || c.is_hint)) questionObj.rows.push(rowData);
             });
             if (questionObj.rows.length === 0) throw new Error("Все строки пустые");
-        } else if (type === 'image_labeling') {
-            const imageUrl = document.getElementById('il-image-url').value.trim();
-            if (!imageUrl) throw new Error("Укажите URL изображения");
-            questionObj.image_url = imageUrl;
-            const answerInputs = document.querySelectorAll('.il-label-answer');
-            questionObj.labels = ilLabels.map((lbl, idx) => {
-                const answerInput = answerInputs[idx];
-                const answer = answerInput ? answerInput.value.trim() : "";
-                return {
-                    x: lbl.x,
-                    y: lbl.y,
-                    color: lbl.color,
-                    accepted_answers: answer ? [answer.toLowerCase()] : []
-                };
-            });
-            if (questionObj.labels.length === 0) throw new Error("Поставьте хотя бы одну метку на изображении");
-        }
+		} else if (type === 'image_labeling') {
+			const imageUrl = document.getElementById('il-image-url').value.trim();
+			if (!imageUrl) throw new Error("Укажите URL изображения");
+			questionObj.image_url = imageUrl;
+			
+			// СОХРАНЯЕМ ШТРИХИ (РИСУНКИ)
+			questionObj.strokes = ilStrokes.map(stroke => ({
+				color: stroke.color,
+				size: stroke.size,
+				points: stroke.points
+			}));
+			
+			const answerInputs = document.querySelectorAll('.il-label-answer');
+			questionObj.labels = ilLabels.map((lbl, idx) => {
+				const answerInput = answerInputs[idx];
+				const answer = answerInput ? answerInput.value.trim() : "";
+				return {
+					x: lbl.x,
+					y: lbl.y,
+					color: lbl.color,
+					accepted_answers: answer ? [answer.toLowerCase()] : []
+				};
+			});
+			if (questionObj.labels.length === 0) throw new Error("Поставьте хотя бы одну метку на изображении");
+		}
         const data = JSON.parse(await apiGet('questions'));
         if (editingContext) {
             const oldCat = data.categories[editingContext.catIndex];
@@ -1232,8 +1256,9 @@ function loadImageForEditing() {
     }
     
     ilCtx = ilCanvas.getContext('2d');
-    ilStrokes = [];
-    ilLabels = [];
+    
+    // НЕ очищаем strokes и labels — они могут быть загружены из fillSpecificFields
+    // Очистка произойдёт только если явно вызван clearIlCanvas()
     
     ilCanvas.onmousedown = (e) => {
         const coords = getIlCoords(e);
