@@ -18,6 +18,8 @@ let ilCurrentTool = 'draw';
 let ilStrokes = [];
 let ilLabels = [];
 let ilIsDrawing = false;
+let ilPendingStrokes = null;   // штрихи, ждущие конвертации после загрузки картинки
+const STROKES_MAP = {};        // штрихи для показа ученику, ключ = id вопроса
 
 // === ШАФЛ (Fisher-Yates) ===
 function shuffle(array) {
@@ -348,27 +350,27 @@ function renderQ() {
             html += `</tr>`;
         });
         html += `</tbody></table>`;
-    } else if (q.type === "image_labeling") {
-        html += `<div class="image-labeling-container">`;
-        html += `<img src="${q.image_url}" class="labeling-image" alt="${q.text}">`;
-        q.labels.forEach((lbl, idx) => {
-            const num = idx + 1;
-            html += `<div class="label-marker" style="left:${lbl.x}%; top:${lbl.y}%;">${num}</div>`;
-        });
-        html += `</div><div class="labeling-inputs">`;
-        q.labels.forEach((lbl, idx) => {
-            const num = idx + 1;
-            const key = `${q.id}_label_${idx}`;
-            const val = (userAnswers[q.id] && userAnswers[q.id][key]) || "";
-            html += `<div class="label-input-row">
-                        <span class="label-number">${num}.</span>
-                        <input type="text" class="text-input" value="${val}"
-                               placeholder="Что обозначено цифрой ${num}?"
-                               oninput="saveLabelAnswer('${q.id}', '${key}', this.value)">
-                     </div>`;
-        });
-        html += `</div>`;
-    }
+	} else if (q.type === "image_labeling") {
+		STROKES_MAP[q.id] = q.strokes || [];
+		html += `<div class="image-labeling-container">`;
+		html += `<img src="${q.image_url}" class="labeling-image" data-qid="${q.id}" onload="renderStrokesOverlay(this)" alt="${q.text}">`;
+		html += `<svg class="strokes-overlay" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:1;"></svg>`;
+		q.labels.forEach((lbl, idx) => {
+			html += `<div class="label-marker" style="left:${lbl.x}%; top:${lbl.y}%;">${idx + 1}</div>`;
+		});
+		html += `</div><div class="labeling-inputs">`;
+		q.labels.forEach((lbl, idx) => {
+			const key = `${q.id}_label_${idx}`;
+			const val = (userAnswers[q.id] && userAnswers[q.id][key]) || "";
+			html += `<div class="label-input-row">
+						<span class="label-number">${idx + 1}.</span>
+						<input type="text" class="text-input" value="${val}"
+							   placeholder="Что обозначено цифрой ${idx + 1}?"
+							   oninput="saveLabelAnswer('${q.id}', '${key}', this.value)">
+					 </div>`;
+		});
+		html += `</div>`;
+	}
     html += "</div>";
     document.getElementById("q-container").innerHTML = html;
     document.getElementById("counter").innerText = `${currentQIndex + 1} / ${questions.length}`;
@@ -377,6 +379,37 @@ function renderQ() {
     if (btnPrev) btnPrev.disabled = currentQIndex === 0;
     if (btnNext) btnNext.disabled = currentQIndex === questions.length - 1;
 }
+
+function renderStrokesOverlay(img) {
+    const svg = img.parentElement.querySelector('.strokes-overlay');
+    if (!svg) return;
+    svg.innerHTML = '';
+    const strokes = STROKES_MAP[img.dataset.qid] || [];
+    if (!strokes.length) return;
+
+    const w = img.clientWidth || 1;
+    const h = img.clientHeight || 1;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+    const ns = 'http://www.w3.org/2000/svg';
+    strokes.forEach(s => {
+        if (!s.points || s.points.length < 2) return;
+        const pl = document.createElementNS(ns, 'polyline');
+        pl.setAttribute('points', s.points.map(p =>
+            `${(p.x / 100 * w).toFixed(2)},${(p.y / 100 * h).toFixed(2)}`
+        ).join(' '));
+        pl.setAttribute('fill', 'none');
+        pl.setAttribute('stroke', s.color || '#dc3545');
+        pl.setAttribute('stroke-width', Math.max(1, (s.sizePct != null ? s.sizePct : 0.5) / 100 * w).toFixed(2));
+        pl.setAttribute('stroke-linecap', 'round');
+        pl.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(pl);
+    });
+}
+
+window.addEventListener('resize', () => {
+    document.querySelectorAll('.labeling-image').forEach(img => renderStrokesOverlay(img));
+});
 
 function saveAnswer(qId, val, isMulti = false) {
     if (isMulti) {
@@ -838,33 +871,25 @@ function fillSpecificFields(q) {
             });
         }
 	} else if (q.type === 'image_labeling') {
-    document.getElementById('il-image-url').value = q.image_url || '';
-    if (q.image_url) {
-        loadImageForEditing();
-        setTimeout(() => {
-            // Восстанавливаем метки
-            ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
-            
-            // ВОССТАНАВЛИВАЕМ ШТРИХИ (РИСУНКИ)
-            ilStrokes = (q.strokes || []).map(stroke => ({
-                color: stroke.color,
-                size: stroke.size,
-                points: stroke.points.map(p => ({ x: p.x, y: p.y }))
-            }));
-            
-            drawIlCanvas();
-            updateIlLabelsList();
-            setTimeout(() => {
-                const inputs = document.querySelectorAll('.il-label-answer');
-                (q.labels || []).forEach((lbl, idx) => {
-                    if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
-                        inputs[idx].value = lbl.accepted_answers[0];
-                    }
-                });
-            }, 200);
-        }, 500);
-    }
-}
+		document.getElementById('il-image-url').value = q.image_url || '';
+		ilPendingStrokes = (q.strokes || []);   // сконвертируются в onload картинки
+		if (q.image_url) {
+			loadImageForEditing();
+			setTimeout(() => {
+				ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
+				drawIlCanvas();
+				updateIlLabelsList();
+				setTimeout(() => {
+					const inputs = document.querySelectorAll('.il-label-answer');
+					(q.labels || []).forEach((lbl, idx) => {
+						if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
+							inputs[idx].value = lbl.accepted_answers[0];
+						}
+					});
+				}, 200);
+			}, 500);
+		}
+	}
 }
 
 function toggleAddForm(forceOpen = false) {
@@ -892,8 +917,9 @@ function resetFormUI() {
     if (statusEl) statusEl.innerText = '';
     
     // СБРАСЫВАЕМ ДАННЫЕ КАНВАСА
-    ilStrokes = [];
-    ilLabels = [];
+	ilStrokes = [];
+	ilLabels = [];
+	ilPendingStrokes = null;
     ilCanvas = null;
     ilCtx = null;
     ilImage = null;
@@ -1052,10 +1078,10 @@ async function saveNewQuestion() {
 			questionObj.image_url = imageUrl;
 			
 			// СОХРАНЯЕМ ШТРИХИ (РИСУНКИ)
-			questionObj.strokes = ilStrokes.map(stroke => ({
-				color: stroke.color,
-				size: stroke.size,
-				points: stroke.points
+			questionObj.strokes = ilStrokes.map(s => ({
+				color: s.color,
+				sizePct: s.sizePct,
+				points: s.points
 			}));
 			
 			const answerInputs = document.querySelectorAll('.il-label-answer');
@@ -1242,10 +1268,10 @@ function closeModModal() {
 function loadImageForEditing() {
     const url = document.getElementById('il-image-url').value.trim();
     if (!url) { alert("Укажите URL изображения"); return; }
-    
+
     const container = document.getElementById('il-canvas-container');
     container.style.display = 'block';
-    
+
     ilCanvas = document.getElementById('il-canvas');
     if (!ilCanvas) {
         ilCanvas = document.createElement('canvas');
@@ -1254,12 +1280,8 @@ function loadImageForEditing() {
         ilCanvas.style.cursor = 'crosshair';
         container.insertBefore(ilCanvas, container.firstChild);
     }
-    
     ilCtx = ilCanvas.getContext('2d');
-    
-    // НЕ очищаем strokes и labels — они могут быть загружены из fillSpecificFields
-    // Очистка произойдёт только если явно вызван clearIlCanvas()
-    
+
     ilCanvas.onmousedown = (e) => {
         const coords = getIlCoords(e);
         if (ilCurrentTool === 'place') {
@@ -1269,33 +1291,61 @@ function loadImageForEditing() {
             updateIlLabelsList();
         } else {
             ilIsDrawing = true;
+            const brush = parseInt(document.getElementById('il-brush-size').value) || 3;
             ilStrokes.push({
                 color: document.getElementById('il-color').value,
-                size: parseInt(document.getElementById('il-brush-size').value),
-                points: [{ x: coords.x, y: coords.y }]
+                sizePct: (brush / ilCanvas.width) * 100,   // толщина в % от ширины
+                points: [{ x: coords.px, y: coords.py }]   // координаты в %
             });
+            drawIlCanvas();
         }
     };
 
     ilCanvas.onmousemove = (e) => {
         if (!ilIsDrawing || ilCurrentTool !== 'draw') return;
         const coords = getIlCoords(e);
-        ilStrokes[ilStrokes.length - 1].points.push({ x: coords.x, y: coords.y });
+        ilStrokes[ilStrokes.length - 1].points.push({ x: coords.px, y: coords.py });
         drawIlCanvas();
     };
 
     ilCanvas.onmouseup = () => { ilIsDrawing = false; };
     ilCanvas.onmouseleave = () => { ilIsDrawing = false; };
-    
+
     ilImage = new Image();
     ilImage.crossOrigin = "Anonymous";
     ilImage.onload = () => {
         resizeIlCanvas();
+        if (ilPendingStrokes) {
+            ilStrokes = migrateStrokes(ilPendingStrokes);
+            ilPendingStrokes = null;
+        }
         drawIlCanvas();
         updateIlLabelsList();
     };
     ilImage.onerror = () => { alert("Не удалось загрузить изображение."); };
     ilImage.src = url;
+}
+
+// Конвертация старых штрихов (в пикселях) в проценты
+function migrateStrokes(strokes) {
+    return strokes.map(s => {
+        const isLegacy = s.points.some(p => p.x > 100 || p.y > 100);
+        if (isLegacy && ilCanvas) {
+            return {
+                color: s.color,
+                sizePct: ((s.size || 3) / ilCanvas.width) * 100,
+                points: s.points.map(p => ({
+                    x: (p.x / ilCanvas.width) * 100,
+                    y: (p.y / ilCanvas.height) * 100
+                }))
+            };
+        }
+        return {
+            color: s.color,
+            sizePct: s.sizePct != null ? s.sizePct : ((s.size || 3) / ilCanvas.width) * 100,
+            points: s.points.map(p => ({ x: p.x, y: p.y }))
+        };
+    });
 }
 
 function resizeIlCanvas() {
@@ -1311,19 +1361,22 @@ function drawIlCanvas() {
     if (!ilCtx || !ilImage) return;
     ilCtx.clearRect(0, 0, ilCanvas.width, ilCanvas.height);
     ilCtx.drawImage(ilImage, 0, 0, ilCanvas.width, ilCanvas.height);
-    
-    ilStrokes.forEach(stroke => {
-        ilCtx.strokeStyle = stroke.color;
-        ilCtx.lineWidth = stroke.size;
+
+    ilStrokes.forEach(s => {
+        if (!s.points || s.points.length < 1) return;
+        ilCtx.strokeStyle = s.color;
+        ilCtx.lineWidth = Math.max(1, (s.sizePct != null ? s.sizePct : 0.5) / 100 * ilCanvas.width);
         ilCtx.lineCap = 'round';
+        ilCtx.lineJoin = 'round';
         ilCtx.beginPath();
-        stroke.points.forEach((p, i) => {
-            if (i === 0) ilCtx.moveTo(p.x, p.y);
-            else ilCtx.lineTo(p.x, p.y);
+        s.points.forEach((p, i) => {
+            const X = p.x / 100 * ilCanvas.width;
+            const Y = p.y / 100 * ilCanvas.height;
+            if (i === 0) ilCtx.moveTo(X, Y); else ilCtx.lineTo(X, Y);
         });
         ilCtx.stroke();
     });
-    
+
     ilLabels.forEach((lbl, idx) => {
         const x = (lbl.x / 100) * ilCanvas.width;
         const y = (lbl.y / 100) * ilCanvas.height;
