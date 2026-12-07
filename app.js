@@ -45,14 +45,13 @@ async function apiPut(route, content) {
             "X-Admin-Key": ADMIN_KEY,
             "Content-Type": "application/json"
         },
-        body: content // Воркер сам сделает base64
+        body: content
     });
-
     if (!response.ok) {
         const errorText = await response.text();
         throw new Error(`Save failed: ${response.status} ${errorText}`);
     }
-    return await response.json();
+    return response.text(); // text(), а не json()
 }
 
 async function apiPost(route, bodyObj) {
@@ -81,7 +80,7 @@ async function loadUserHistory(login) {
 async function saveUserHistory(login, historyData) {
     try {
         // Сохраняем в results/{login}.json через воркер
-        await apiPut(`results/${login}.json`, JSON.stringify(historyData, null, 2));
+        await apiPut(`results/${login}`, JSON.stringify(historyData, null, 2));
     } catch (e) { console.error("Ошибка сохранения истории:", e); }
 }
 
@@ -143,7 +142,7 @@ async function submitForModeration(question, answer) {
             subs.push(submission);
             // 3. Пишем обратно в submissions/submissions.json
             // Воркер сам получит свежий SHA перед записью
-            await apiPut('submissions/submissions.json', JSON.stringify(subs, null, 2));
+            await apiPut('submissions', JSON.stringify(subs, null, 2));
             
             console.log('Успешно отправлено на модерацию');
             return;
@@ -578,7 +577,7 @@ async function saveToGithub() {
     const statusEl = document.getElementById("save-status");
     try { JSON.parse(content); } catch { statusEl.innerText = "Ошибка: невалидный JSON"; statusEl.style.color = "red"; return; }
     try {
-        await apiPut("tasks/questions.json", content);
+        await apiPut("questions", content);
         statusEl.innerText = "Сохранено"; statusEl.style.color = "green";
     } catch (e) { statusEl.innerText = "Ошибка: " + e.message; statusEl.style.color = "red"; }
 }
@@ -614,7 +613,7 @@ async function addAndSaveAccount() {
     if (users.some(u => u.login === login)) { statusEl.innerText = "Такой логин уже существует"; statusEl.style.color = "red"; return; }
     users.push({ login, password: pass, name, role });
     try {
-        await apiPut("profiles/users.json", JSON.stringify(users, null, 2));
+        await apiPut("users", JSON.stringify(users, null, 2));
         statusEl.innerText = "Добавлено и сохранено"; statusEl.style.color = "green";
         openAccountsManager();
     } catch (e) { statusEl.innerText = "Ошибка сохранения: " + e.message; statusEl.style.color = "red"; }
@@ -625,7 +624,7 @@ async function deleteAccount(index) {
     let users;
     try { users = JSON.parse(await apiGet("users")); } catch (e) { alert("Ошибка: " + e.message); return; }
     users.splice(index, 1);
-    try { await apiPut("profiles/users.json", JSON.stringify(users, null, 2)); openAccountsManager(); } catch (e) { alert("Ошибка: " + e.message); }
+    try { await apiPut("users", JSON.stringify(users, null, 2)); openAccountsManager(); } catch (e) { alert("Ошибка: " + e.message); }
 }
 
 // === ВКЛАДКА ЗАДАНИЯ ===
@@ -762,7 +761,7 @@ async function deleteQuestion(categoryId, questionIndex) {
         const catIndex = data.categories.findIndex(c => c.id === categoryId);
         if (catIndex === -1) { alert("Категория не найдена."); return; }
         data.categories[catIndex].questions.splice(questionIndex, 1);
-        await apiPut('tasks/questions.json', JSON.stringify(data, null, 2));
+        await apiPut('questions', JSON.stringify(data, null, 2));
         let userHistory = currentUser ? await loadUserHistory(currentUser.login) : {};
         loadAndRenderTasks(userHistory);
     } catch (e) { alert("Ошибка: " + e.message); }
@@ -1065,7 +1064,7 @@ async function saveNewQuestion() {
             if (!cat) { cat = { id: category.toLowerCase().replace(/\s+/g, '_'), name: category, questions: [] }; data.categories.push(cat); }
             cat.questions.push(questionObj);
         }
-        await apiPut('tasks/questions.json', JSON.stringify(data, null, 2));
+        await apiPut('questions', JSON.stringify(data, null, 2));
         statusEl.innerText = editingContext ? "Вопрос обновлён!" : "Вопрос добавлен!";
         statusEl.style.color = "green";
         setTimeout(() => { editingContext = null; resetFormUI(); toggleAddForm(false); openTasksList(); }, 1000);
