@@ -19,6 +19,7 @@ let ilStrokes = [];
 let ilLabels = [];
 let ilIsDrawing = false;
 let ilPendingStrokes = null;   // штрихи, ждущие конвертации после загрузки картинки
+let ilInlineImageData = null;  // изображение, загруженное с компьютера (data URL)
 const STROKES_MAP = {};        // штрихи для показа ученику, ключ = id вопроса
 
 // === ШАФЛ (Fisher-Yates) ===
@@ -926,7 +927,10 @@ function fillSpecificFields(q) {
         if (rows.length === 0) rows = [headers.map(() => ({ value: '', is_hint: false }))];
         renderTfGrid(headers, rows);
 	} else if (q.type === 'image_labeling') {
-		document.getElementById('il-image-url').value = q.image_url || '';
+		ilInlineImageData = /^data:image\//i.test(q.image_url || '') ? q.image_url : null;
+		const urlInput = document.getElementById('il-image-url');
+		urlInput.value = ilInlineImageData ? '' : (q.image_url || '');
+		urlInput.placeholder = ilInlineImageData ? 'Изображение загружено из файла' : 'https://... (png/jpg)';
 		ilPendingStrokes = (q.strokes || []);   // сконвертируются в onload картинки
 		if (q.image_url) {
 			loadImageForEditing();
@@ -972,6 +976,7 @@ function resetFormUI() {
 	ilStrokes = [];
 	ilLabels = [];
 	ilPendingStrokes = null;
+	ilInlineImageData = null;
     ilCanvas = null;
     ilCtx = null;
     ilImage = null;
@@ -1014,9 +1019,12 @@ function toggleTaskFields() {
     } else if (type === 'image_labeling') {
         html = `
             <h4>Изображение и метки</h4>
-            <label>URL изображения:</label>
-            <input type="text" id="il-image-url" placeholder="https://..." class="text-input">
-            <button onclick="loadImageForEditing()" class="btn-nav" style="margin-top:5px;">Загрузить изображение</button>
+            <label>Загрузить с компьютера:</label>
+            <input type="file" id="il-image-file" accept="image/*" class="text-input" onchange="handleIlFileUpload(event)">
+            <label style="display:block; margin-top:8px;">или прямая ссылка на изображение:</label>
+            <input type="text" id="il-image-url" placeholder="https://... (png/jpg)" class="text-input" oninput="ilInlineImageData=null">
+            <button onclick="loadImageForEditing()" class="btn-nav" style="margin-top:5px;">Загрузить по ссылке</button>
+            <p id="il-image-status" class="form-hint" style="margin:6px 0 0;"></p>
             <div id="il-canvas-container" style="display:none; margin-top:15px; border:1px solid var(--border-input); border-radius:6px; overflow:hidden;">
                 <canvas id="il-canvas" style="width:100%; cursor:crosshair;"></canvas>
                 <div style="padding:10px; background:var(--bg-button); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
@@ -1315,8 +1323,8 @@ async function saveNewQuestion() {
             });
             if (questionObj.rows.length === 0) throw new Error("Добавьте хотя бы одну заполненную строку");
 		} else if (type === 'image_labeling') {
-			const imageUrl = document.getElementById('il-image-url').value.trim();
-			if (!imageUrl) throw new Error("Укажите URL изображения");
+			const imageUrl = normalizeImageUrl(document.getElementById('il-image-url').value || ilInlineImageData || '');
+			if (!imageUrl) throw new Error("Укажите URL изображения или выберите файл");
 			questionObj.image_url = imageUrl;
 			
 			// СОХРАНЯЕМ ШТРИХИ (РИСУНКИ)
@@ -1525,9 +1533,93 @@ function closeModModal() {
 }
 
 // === ЛОГИКА КАНВАСА ДЛЯ РЕДАКТОРА КАРТИНОК ===
+// Приводим ссылку к прямой: GitHub-страницу файла превращаем в raw-ссылку
+function normalizeImageUrl(raw) {
+    const url = (raw || '').trim();
+    if (!url) return url;
+    if (/^data:image\//i.test(url)) return url;
+
+    const ghFile = url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/?#]+)\/([^?#]+)(?:\?.*)?$/i);
+    if (ghFile) {
+        return `https://raw.githubusercontent.com/${ghFile[1]}/${ghFile[2]}/${ghFile[3]}/${ghFile[4]}`;
+    }
+    if (/^https?:\/\/(www\.)?github\.com\//i.test(url)) {
+        throw new Error("Это ссылка на страницу GitHub, а не на сам файл. Откройте изображение на GitHub, нажмите «Raw» и скопируйте адрес — или загрузите файл с компьютера.");
+    }
+    return url;
+}
+
+// Загрузка картинки с компьютера: сжимаем и сохраняем как data URL
+function handleIlFileUpload(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (!/^image\//.test(file.type)) {
+        alert("Выберите файл изображения (png, jpg и т.п.).");
+        input.value = '';
+        return;
+    }
+
+    const status = document.getElementById('il-image-status');
+    if (status) status.innerText = 'Обработка изображения…';
+
+    const reader = new FileReader();
+    reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+            const MAX_SIDE = 1400;
+            const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+
+            const cv = document.createElement('canvas');
+            cv.width = w;
+            cv.height = h;
+            const cx = cv.getContext('2d');
+            cx.fillStyle = '#ffffff';
+            cx.fillRect(0, 0, w, h);
+            cx.drawImage(img, 0, 0, w, h);
+
+            let dataUrl = cv.toDataURL('image/jpeg', 0.85);
+            if (dataUrl.length > 1000000) dataUrl = cv.toDataURL('image/jpeg', 0.7);
+            if (dataUrl.length > 1000000) dataUrl = cv.toDataURL('image/jpeg', 0.55);
+
+            ilInlineImageData = dataUrl;
+            const urlInput = document.getElementById('il-image-url');
+            urlInput.value = '';
+            urlInput.placeholder = 'Изображение загружено из файла';
+            if (status) {
+                const kb = Math.round(dataUrl.length * 0.75 / 1024);
+                status.innerText = `Загружено: ${file.name} — ${w}×${h} px, ~${kb} КБ (сохранится вместе с вопросом).`;
+            }
+            loadImageForEditing();
+            input.value = '';
+        };
+        img.onerror = () => {
+            if (status) status.innerText = '';
+            alert("Не удалось прочитать изображение. Попробуйте другой файл.");
+            input.value = '';
+        };
+        img.src = reader.result;
+    };
+    reader.onerror = () => {
+        if (status) status.innerText = '';
+        alert("Не удалось прочитать файл.");
+        input.value = '';
+    };
+    reader.readAsDataURL(file);
+}
+
 function loadImageForEditing() {
-    const url = document.getElementById('il-image-url').value.trim();
-    if (!url) { alert("Укажите URL изображения"); return; }
+    let url;
+    try {
+        url = normalizeImageUrl(document.getElementById('il-image-url').value || ilInlineImageData || '');
+    } catch (e) {
+        alert(e.message);
+        return;
+    }
+    if (!url) { alert("Укажите URL изображения или выберите файл"); return; }
+    if (!/^data:image\//i.test(url)) document.getElementById('il-image-url').value = url;
 
     const container = document.getElementById('il-canvas-container');
     container.style.display = 'block';
@@ -1585,7 +1677,8 @@ function loadImageForEditing() {
     ilCanvas.onmouseleave = () => { ilIsDrawing = false; };
 
     ilImage = new Image();
-    ilImage.crossOrigin = "Anonymous";
+    // crossOrigin не ставим: картинка только рисуется на канвасе, пиксели не читаются,
+    // поэтому подходят и хосты, которые не отдают CORS-заголовки
     ilImage.onload = () => {
         resizeIlCanvas();
         if (ilPendingStrokes) {
@@ -1595,7 +1688,11 @@ function loadImageForEditing() {
         drawIlCanvas();
         updateIlLabelsList();
     };
-    ilImage.onerror = () => { alert("Не удалось загрузить изображение."); };
+    ilImage.onerror = () => {
+        const container = document.getElementById('il-canvas-container');
+        if (container) container.style.display = 'none';
+        alert("Не удалось загрузить изображение. Проверьте, что ссылка ведёт прямо на файл (png/jpg) и открывается без входа в аккаунт — или загрузите файл с компьютера.");
+    };
     ilImage.src = url;
 }
 
