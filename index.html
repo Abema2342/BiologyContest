@@ -6,33 +6,36 @@
     <title>Биология 9 класс</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="dark-theme">
     <div class="container">
-        <aside class="sidebar">
-            <h2>Меню</h2>
-            <a href="#" onclick="showPage('home'); return false;" class="menu-item">Главная</a>
-            <a href="#" onclick="startTest(); return false;" class="menu-item">Начать тест</a>
-            <a href="#" id="admin-link" style="display:none;" onclick="openEditor(); return false;" class="menu-item">Редактор JSON</a>
-            <a href="#" id="accounts-link" style="display:none;" onclick="openAccountsManager(); return false;" class="menu-item">Управление аккаунтами</a>
-            <a href="#" onclick="openTasksList(); return false;" class="menu-item">Все задания</a>
-            <a href="#" id="moderation-link" style="display:none;" onclick="openModeration(); return false;" class="menu-item">
-                📋 Проверка ответов
-                <span id="moderation-badge" class="badge" style="display:none;"></span>
-            </a>
+        <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+        <h2>Меню</h2>
+        <button class="sidebar-close" onclick="closeSidebar()" aria-label="Закрыть">✕</button>
+    </div>
 
-            <div id="auth-section" style="margin-top:auto; padding-top:20px; border-top:1px solid #ddd;">
-                <input type="text" id="login-input" placeholder="Логин" class="text-input">
-                <input type="password" id="pass-input" placeholder="Пароль" class="text-input">
-                <button onclick="performLogin()" class="btn-primary" style="width:100%; margin-top:5px;">Вход</button>
-            </div>
+    <nav class="side-nav">
+        <a href="#" class="menu-item" onclick="showPage('home'); closeSidebar(); return false;"><span class="menu-icon">🏠</span> Главная</a>
+        <a href="#" class="menu-item" onclick="startTest(); closeSidebar(); return false;"><span class="menu-icon">📝</span> Начать тест</a>
+        <a href="#" class="menu-item" onclick="openTasksList(); closeSidebar(); return false;"><span class="menu-icon">📚</span> Все задания</a>
+        <a href="#" id="moderation-link" class="menu-item" style="display:none;" onclick="openModeration(); closeSidebar(); return false;"><span class="menu-icon">📋</span> Проверка ответов <span id="moderation-badge" class="badge" style="display:none;"></span></a>
+        <a href="#" id="admin-link" class="menu-item" style="display:none;" onclick="openEditor(); closeSidebar(); return false;"><span class="menu-icon">⚙️</span> Редактор JSON</a>
+        <a href="#" id="accounts-link" class="menu-item" style="display:none;" onclick="openAccountsManager(); closeSidebar(); return false;"><span class="menu-icon">👥</span> Аккаунты</a>
+    </nav>
 
-            <div id="user-info" style="display:none; margin-top:auto; padding-top:20px; border-top:1px solid #ddd;">
-                <p style="font-size:14px;">Привет, <span id="username-display"></span></p>
-                <button onclick="logout()" class="btn-nav" style="width:100%;">Выход</button>
-            </div>
-
-            <button id="theme-toggle" class="theme-toggle-btn" onclick="toggleTheme()" style="margin-top:10px;">🌙 Тёмная тема</button>
-        </aside>
+    <div class="sidebar-footer">
+        <button id="theme-toggle" class="menu-item" onclick="toggleTheme()"><span class="menu-icon">🌙</span> Тёмная тема</button>
+        <div id="auth-section">
+            <input type="text" id="login-input" placeholder="Логин" class="text-input">
+            <input type="password" id="pass-input" placeholder="Пароль" class="text-input">
+            <button onclick="performLogin()" class="btn-primary" style="width:100%; margin-top:5px;">Вход</button>
+        </div>
+        <div id="user-info" style="display:none;">
+            <p style="font-size:14px; margin:4px 0;">Привет, <span id="username-display"></span></p>
+            <button onclick="logout()" class="btn-nav" style="width:100%;">Выход</button>
+        </div>
+    </div>
+</aside>
 
         <main class="main-content">
             <h1>Биология 9 класс: Контест</h1>
@@ -148,4 +151,11 @@
 
     <script src="app.js"></script>
 </body>
+<!-- Затемнение под панелью -->
+<div id="sidebar-overlay" class="sidebar-overlay" onclick="closeSidebar()"></div>
+
+<!-- Кнопка-бургер -->
+<button id="burger-btn" class="burger-btn" onclick="toggleSidebar()" aria-label="Меню">
+    <span></span><span></span><span></span>
+</button>
 </html>

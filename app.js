@@ -217,8 +217,9 @@ function updateUIForLoggedInUser() {
         if (userInfo) userInfo.style.display = "block";
         if (nameSpan) nameSpan.innerText = currentUser.name;
         const isAdmin = currentUser.role === "admin";
-        if (adminLink) adminLink.style.display = isAdmin ? "block" : "none";
-        if (accountsLink) accountsLink.style.display = isAdmin ? "block" : "none";
+		if (adminLink) adminLink.style.display = isAdmin ? "flex" : "none";
+		if (accountsLink) accountsLink.style.display = isAdmin ? "flex" : "none";
+		if (moderationLink) moderationLink.style.display = isAdmin ? "flex" : "none";
         if (tasksBtn) tasksBtn.style.display = isAdmin ? "inline-block" : "none";
         if (moderationLink) moderationLink.style.display = isAdmin ? "block" : "none";
         if (isAdmin) updateModerationBadge();
@@ -228,7 +229,6 @@ function updateUIForLoggedInUser() {
         if (adminLink) adminLink.style.display = "none";
         if (accountsLink) accountsLink.style.display = "none";
         if (tasksBtn) tasksBtn.style.display = "none";
-        if (moderationLink) moderationLink.style.display = "none";
     }
 }
 
@@ -236,6 +236,10 @@ function showPage(id) {
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
     const target = document.getElementById(id);
     if (target) target.classList.add("active");
+    // подсветка активного пункта меню (градиент + свечение)
+    document.querySelectorAll(".menu-item").forEach(m => m.classList.remove("active"));
+    const link = document.querySelector(`.menu-item[onclick*="showPage('${id}')"]`);
+    if (link) link.classList.add("active");
 }
 
 function goHome() { showPage("home"); }
@@ -578,9 +582,7 @@ async function finishTest() {
                         </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:10px; padding-right: 10px;">
-                        <span style="font-weight:bold; color:${item.isCorrect ? '#28a745' : '#dc3545'}; font-size:18px;">
-                            ${item.isCorrect ? '✓' : '✗'}
-                        </span>
+                        <span class="task-status-icon ${item.isCorrect ? 'ok' : 'bad'}">${item.isCorrect ? '✓' : '✗'}</span>
                     </div>
                 </li>`;
         });
@@ -605,10 +607,61 @@ function openEditor() {
         .catch(e => { document.getElementById("save-status").innerText = "Ошибка: " + e.message; });
 }
 
+// Структурная валидация вопросов (P3)
+function validateQuestionsJson(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.categories)) {
+        throw new Error('Ожидается объект вида { "categories": [...] }');
+    }
+    data.categories.forEach((c, ci) => {
+        if (!c || typeof c !== 'object') throw new Error(`Категория #${ci} должна быть объектом`);
+        if (typeof c.name !== 'string' || !c.name.trim()) throw new Error(`Категория #${ci} должна иметь непустое имя`);
+        if (!Array.isArray(c.questions)) throw new Error(`Категория "${c.name}" должна содержать массив questions`);
+        c.questions.forEach((q, qi) => {
+            if (!q || typeof q !== 'object') throw new Error(`Вопрос #${qi} категории "${c.name}" должен быть объектом`);
+            if (typeof q.id !== 'number') throw new Error(`Вопрос #${qi} категории "${c.name}" должен иметь numeric id`);
+            if (typeof q.type !== 'string') throw new Error(`Вопрос #${qi} категории "${c.name}" должен иметь тип`);
+            if (typeof q.text !== 'string') throw new Error(`Вопрос #${qi} категории "${c.name}" должен иметь текст`);
+            if (!Number.isFinite(q.points) || q.points < 0) throw new Error(`Вопрос #${qi} категории "${c.name}" должен иметь points >= 0`);
+            switch (q.type) {
+                case 'multiple_choice':
+                    if (!Array.isArray(q.options) || q.options.length === 0) throw new Error(`Вопрос ${q.id}: multiple_choice требует непустой массив options`);
+                    if (q.is_multi_select === true) {
+                        if (!Array.isArray(q.correct_indices) || q.correct_indices.length === 0) throw new Error(`Вопрос ${q.id}: is_multi_select требует непустой массив correct_indices`);
+                    } else if (typeof q.correct_index !== 'number') {
+                        throw new Error(`Вопрос ${q.id}: для одиночного выбора требуется numeric correct_index`);
+                    }
+                    break;
+                case 'text_input':
+                    if (!Array.isArray(q.accepted_answers)) throw new Error(`Вопрос ${q.id}: text_input требует массив accepted_answers`);
+                    break;
+                case 'table_fill':
+                    if (!Array.isArray(q.headers)) throw new Error(`Вопрос ${q.id}: table_fill требует массив headers`);
+                    if (!Array.isArray(q.rows)) throw new Error(`Вопрос ${q.id}: table_fill требует массив rows`);
+                    break;
+                case 'image_labeling':
+                    if (typeof q.image_url !== 'string' || !q.image_url) throw new Error(`Вопрос ${q.id}: image_labeling требует image_url`);
+                    if (!Array.isArray(q.strokes)) throw new Error(`Вопрос ${q.id}: image_labeling требует массив strokes`);
+                    if (!Array.isArray(q.labels)) throw new Error(`Вопрос ${q.id}: image_labeling требует массив labels`);
+                    break;
+                default:
+                    throw new Error(`Вопрос ${q.id}: неизвестный тип "${q.type}"`);
+            }
+        });
+    });
+}
+
 async function saveToGithub() {
     const content = document.getElementById("editor-area").value;
     const statusEl = document.getElementById("save-status");
-    try { JSON.parse(content); } catch { statusEl.innerText = "Ошибка: невалидный JSON"; statusEl.style.color = "red"; return; }
+    let data;
+    try {
+        data = JSON.parse(content);
+        validateQuestionsJson(data);
+    } catch (e) {
+        statusEl.innerText = "Ошибка: " + (e && e.message ? e.message : "невалидный JSON");
+        statusEl.style.color = "red";
+        return;
+    }
     try {
         await apiPut("questions", content);
         statusEl.innerText = "Сохранено"; statusEl.style.color = "green";
@@ -623,7 +676,7 @@ async function openAccountsManager() {
     }
     let html = "<h3>Список аккаунтов</h3><table class=\"table-fill\"><tr><th>Логин</th><th>Имя</th><th>Роль</th><th>Действия</th></tr>";
     users.forEach((u, index) => {
-        html += `<tr><td>${u.login}</td><td>${u.name}</td><td>${u.role}</td><td><button onclick="deleteAccount(${index})" class="btn-nav" style="background:#d9534f;color:#fff;">Удалить</button></td></tr>`;
+        html += `<tr><td>${u.login}</td><td>${u.name}</td><td>${u.role}</td><td><button onclick="deleteAccount(${index})" class="btn-danger">Удалить</button></td></tr>`;
     });
     html += `</table><br><hr><h4>Добавить новый аккаунт</h4>
         <input type="text" id="new-login" placeholder="Логин" class="text-input">
@@ -769,11 +822,11 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                     html += `<div style="display:flex; align-items:center; gap:10px; padding-right: 10px;">`;
                     html += `<span class="task-points">${q.points} балл</span>`;
                     if (isAdmin) {
-                        html += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-nav" style="background:#ffc107; color:black; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">Изменить</button>`;
+                        html += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-warn">Изменить</button>`;
                         if ((q.type === 'text_input' || q.type === 'table_fill' || q.type === 'image_labeling') && savedAns !== undefined) {
-                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-nav" style="background:#17a2b8; color:white; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">🔍 Проверить</button>`;
+                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-info">🔍 Проверить</button>`;
                         }
-                        html += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-nav" style="background:#d9534f; color:white; border:none; padding:4px 8px; cursor:pointer; font-size:12px; border-radius:3px;">Удалить</button>`;
+                        html += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-danger">Удалить</button>`;
                     }
                     html += `</div></li>`;
                 });
@@ -1170,9 +1223,24 @@ async function renderModeration() {
     container.innerHTML = html;
 }
 
+function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function formatAnswer(answer, type) {
-    if ((type === 'table_fill' || type === 'image_labeling') && typeof answer === 'object') {
-        return Object.entries(answer).map(([k, v]) => `${k}: ${v}`).join('<br>');
+    if (answer !== null && typeof answer === 'object') {
+        if (type === 'image_labeling') {
+            return Object.entries(answer)
+                .map(([k, v]) => {
+                    const m = /_label_(\d+)$/.exec(k);
+                    const n = m ? parseInt(m[1], 10) + 1 : '?';
+                    return `Метка ${n}: ${escapeHtml(v)}`;
+                })
+                .join('<br>');
+        }
+        if (type === 'table_fill') {
+            return Object.entries(answer).map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>');
+        }
     }
     return String(answer);
 }
@@ -1307,6 +1375,19 @@ function loadImageForEditing() {
         ilStrokes[ilStrokes.length - 1].points.push({ x: coords.px, y: coords.py });
         drawIlCanvas();
     };
+
+    // Touch support (P2): эмулируем mousedown/mousemove с первого касания
+    ilCanvas.ontouchstart = (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        ilCanvas.onmousedown({ clientX: t.clientX, clientY: t.clientY });
+    };
+    ilCanvas.ontouchmove = (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        ilCanvas.onmousemove({ clientX: t.clientX, clientY: t.clientY });
+    };
+    ilCanvas.ontouchend = () => { ilIsDrawing = false; };
 
     ilCanvas.onmouseup = () => { ilIsDrawing = false; };
     ilCanvas.onmouseleave = () => { ilIsDrawing = false; };
@@ -1452,9 +1533,35 @@ function updateThemeButton(isDark) {
 }
 function applySavedTheme() {
     const saved = localStorage.getItem('biology_theme');
-    if (saved === 'dark') { document.body.classList.add('dark-theme'); updateThemeButton(true); }
-    else { updateThemeButton(false); }
+    // По умолчанию — тёмная тема (как в референсе), светлая только по явному переключению
+    const isDark = saved !== 'light';
+    document.body.classList.toggle('dark-theme', isDark);
+    updateThemeButton(isDark);
 }
+
+// === ВЫЕЗЖАЮЩАЯ БОКОВАЯ ПАНЕЛЬ ===
+function openSidebar() {
+    document.getElementById('sidebar').classList.add('open');
+    document.getElementById('sidebar-overlay').classList.add('show');
+    document.getElementById('burger-btn').classList.add('active');
+    document.body.classList.add('sidebar-open');
+}
+
+function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-overlay').classList.remove('show');
+    document.getElementById('burger-btn').classList.remove('active');
+    document.body.classList.remove('sidebar-open');
+}
+
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.contains('open') ? closeSidebar() : openSidebar();
+}
+
+// Закрытие по Escape
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSidebar();
+});
 
 // === ИНИЦИАЛИЗАЦИЯ ===
 window.onload = async () => {
