@@ -7,24 +7,51 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="dark-theme">
+    <!-- Неоновые SVG-иконки (спрайт) -->
+    <svg aria-hidden="true" style="position:absolute; width:0; height:0; overflow:hidden;">
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.7 16 12l-5.8 3.3z" fill="currentColor" stroke="none"/></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/></symbol>
+        <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4"/><path d="m9 13 2.2 2.2L15.8 10.6"/></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M16 5.6a3 3 0 0 1 0 5.8"/><path d="M17.6 15.3c2 .6 3.4 2.3 3.4 4.7"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+        <symbol id="i-pen" viewBox="0 0 24 24"><path d="m14.5 4.5 5 5L8 21H3v-5z"/><path d="m12.5 6.5 5 5"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-10.5a6.5 6.5 0 1 1 13 0C18.5 15 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 0 12H8"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7 7.5 21h9L17.5 7"/><path d="M10 11v6M14 11v6"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.4 3.1-5.6 7-5.6s7 2.2 7 5.6"/></symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    </svg>
+
     <div class="container">
         <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
         <h2>Меню</h2>
-        <button class="sidebar-close" onclick="closeSidebar()" aria-label="Закрыть">✕</button>
+        <div class="sidebar-header-actions">
+            <button id="sidebar-collapse" class="sidebar-close" onclick="toggleSidebarCollapse()" aria-label="Свернуть меню" title="Свернуть меню"><svg class="inline-icon"><use href="#i-chevron-left"></use></svg></button>
+            <button class="sidebar-close sidebar-close-mobile" onclick="closeSidebar()" aria-label="Закрыть"><svg class="inline-icon"><use href="#i-close"></use></svg></button>
+        </div>
     </div>
 
     <nav class="side-nav">
-        <a href="#" class="menu-item" onclick="showPage('home'); closeSidebar(); return false;"><span class="menu-icon">🏠</span> Главная</a>
-        <a href="#" class="menu-item" onclick="startTest(); closeSidebar(); return false;"><span class="menu-icon">📝</span> Начать тест</a>
-        <a href="#" class="menu-item" onclick="openTasksList(); closeSidebar(); return false;"><span class="menu-icon">📚</span> Все задания</a>
-        <a href="#" id="moderation-link" class="menu-item" style="display:none;" onclick="openModeration(); closeSidebar(); return false;"><span class="menu-icon">📋</span> Проверка ответов <span id="moderation-badge" class="badge" style="display:none;"></span></a>
-        <a href="#" id="admin-link" class="menu-item" style="display:none;" onclick="openEditor(); closeSidebar(); return false;"><span class="menu-icon">⚙️</span> Редактор JSON</a>
-        <a href="#" id="accounts-link" class="menu-item" style="display:none;" onclick="openAccountsManager(); closeSidebar(); return false;"><span class="menu-icon">👥</span> Аккаунты</a>
+        <a href="#" class="menu-item" data-page="home" title="Главная" onclick="showPage('home'); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-home"></use></svg></span><span class="menu-label">Главная</span></a>
+        <a href="#" class="menu-item" data-page="contest" title="Начать тест" onclick="startTest(); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-play"></use></svg></span><span class="menu-label">Начать тест</span></a>
+        <a href="#" class="menu-item" data-page="tasks-page" title="Все задания" onclick="openTasksList(); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-book"></use></svg></span><span class="menu-label">Все задания</span></a>
+        <a href="#" id="moderation-link" class="menu-item" data-page="moderation-page" title="Проверка ответов" style="display:none;" onclick="openModeration(); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-clipboard-check"></use></svg></span><span class="menu-label">Проверка ответов</span> <span id="moderation-badge" class="badge" style="display:none;"></span></a>
+        <a href="#" id="admin-link" class="menu-item" data-page="editor" title="Редактор JSON" style="display:none;" onclick="openEditor(); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-code"></use></svg></span><span class="menu-label">Редактор JSON</span></a>
+        <a href="#" id="accounts-link" class="menu-item" data-page="accounts-page" title="Аккаунты" style="display:none;" onclick="openAccountsManager(); closeSidebar(); return false;"><span class="menu-icon"><svg><use href="#i-users"></use></svg></span><span class="menu-label">Аккаунты</span></a>
     </nav>
 
     <div class="sidebar-footer">
-        <button id="theme-toggle" class="menu-item" onclick="toggleTheme()"><span class="menu-icon">🌙</span> Тёмная тема</button>
+        <button id="theme-toggle" class="menu-item" onclick="toggleTheme()" title="Сменить тему"><span class="menu-icon"><svg><use href="#i-sun"></use></svg></span> <span id="theme-label" class="menu-label">Светлая тема</span></button>
         <div id="auth-section">
             <input type="text" id="login-input" placeholder="Логин" class="text-input">
             <input type="password" id="pass-input" placeholder="Пароль" class="text-input">
@@ -34,6 +61,7 @@
             <p style="font-size:14px; margin:4px 0;">Привет, <span id="username-display"></span></p>
             <button onclick="logout()" class="btn-nav" style="width:100%;">Выход</button>
         </div>
+        <button id="rail-auth-btn" class="menu-item rail-only" onclick="expandSidebarFromRail()" title="Вход"><span class="menu-icon"><svg><use href="#i-user"></use></svg></span><span class="menu-label">Вход</span></button>
     </div>
 </aside>
 
@@ -98,7 +126,8 @@
                 <div id="add-form-container" class="form-container" style="display:none;">
                     <h4>Новый вопрос</h4>
                     <label>Тема (категория):</label>
-                    <input type="text" id="task-category" class="text-input">
+                    <input type="text" id="task-category" class="text-input" list="category-suggestions" placeholder="Например: Ткани человека">
+                    <datalist id="category-suggestions"></datalist>
                     <label>Тип вопроса:</label>
                     <select id="task-type" class="text-input" onchange="toggleTaskFields()">
                         <option value="multiple_choice">Выбор из вариантов</option>

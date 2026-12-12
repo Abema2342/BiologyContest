@@ -221,7 +221,6 @@ function updateUIForLoggedInUser() {
 		if (accountsLink) accountsLink.style.display = isAdmin ? "flex" : "none";
 		if (moderationLink) moderationLink.style.display = isAdmin ? "flex" : "none";
         if (tasksBtn) tasksBtn.style.display = isAdmin ? "inline-block" : "none";
-        if (moderationLink) moderationLink.style.display = isAdmin ? "block" : "none";
         if (isAdmin) updateModerationBadge();
     } else {
         if (authSection) authSection.style.display = "block";
@@ -230,6 +229,8 @@ function updateUIForLoggedInUser() {
         if (accountsLink) accountsLink.style.display = "none";
         if (tasksBtn) tasksBtn.style.display = "none";
     }
+    const railAuth = document.getElementById('rail-auth-btn');
+    if (railAuth) railAuth.title = currentUser ? currentUser.name : 'Вход';
 }
 
 function showPage(id) {
@@ -238,7 +239,7 @@ function showPage(id) {
     if (target) target.classList.add("active");
     // подсветка активного пункта меню (градиент + свечение)
     document.querySelectorAll(".menu-item").forEach(m => m.classList.remove("active"));
-    const link = document.querySelector(`.menu-item[onclick*="showPage('${id}')"]`);
+    const link = document.querySelector(`.menu-item[data-page="${id}"]`);
     if (link) link.classList.add("active");
 }
 
@@ -299,7 +300,7 @@ function startFullTest() {
 function renderQ() {
     if (!questions || questions.length === 0) return;
     const q = questions[currentQIndex];
-    let html = `<div class="question-block"><h3>${q.text}</h3>`;
+    let html = `<div class="question-block"><h3>${escapeHtml(q.text)}</h3>`;
 
     if (q.type === "multiple_choice") {
         html += '<div class="options">';
@@ -317,17 +318,17 @@ function renderQ() {
             html += `<label>
                 <input type="${inputType}" name="ans-${q.id}" value="${idx}" ${checked}
                        onchange="saveAnswer(${q.id}, ${idx}, ${isMulti})">
-                ${opt}
+                ${escapeHtml(opt)}
             </label>`;
         });
         html += "</div>";
     } else if (q.type === "text_input") {
         const val = userAnswers[q.id] !== undefined ? String(userAnswers[q.id]) : "";
-        html += `<input type="text" class="text-input" value="${val}" placeholder="Введите ответ..." oninput="saveAnswerText(${q.id}, this.value)">`;
+        html += `<input type="text" class="text-input" value="${escapeHtml(val)}" placeholder="Введите ответ..." oninput="saveAnswerText(${q.id}, this.value)">`;
     } else if (q.type === "table_fill") {
         html += `<table class="table-fill">`;
         if (q.headers && q.headers.length > 0) {
-            html += `<thead><tr>${q.headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>`;
+            html += `<thead><tr>${q.headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>`;
         }
         html += `<tbody>`;
         const isOldFormat = q.rows && q.rows.length > 0 && q.rows[0].label !== undefined && !q.rows[0].cells;
@@ -336,17 +337,17 @@ function renderQ() {
             html += `<tr>`;
             if (isOldFormat) {
                 const val = (userAnswers[q.id] && userAnswers[q.id][r.key]) || "";
-                html += `<td>${r.label || ""}</td>`;
-                html += `<td><input type="text" class="text-input" value="${val}"
+                html += `<td>${escapeHtml(r.label || "")}</td>`;
+                html += `<td><input type="text" class="text-input" value="${escapeHtml(val)}"
                          oninput="saveTableAnswer('${q.id}', '${r.key}', this.value)" placeholder="..."></td>`;
             } else {
                 r.cells.forEach((cell, colIndex) => {
                     const uniqueKey = `${q.id}_r${rowIndex}_c${colIndex}`;
                     if (cell.is_hint) {
-                        html += `<td class="hint-cell">${cell.value}</td>`;
+                        html += `<td class="hint-cell">${escapeHtml(cell.value)}</td>`;
                     } else {
                         const userVal = (userAnswers[q.id] && userAnswers[q.id][uniqueKey]) || "";
-                        html += `<td><input type="text" class="text-input" value="${userVal}"
+                        html += `<td><input type="text" class="text-input" value="${escapeHtml(userVal)}"
                                  oninput="saveTableAnswer('${q.id}', '${uniqueKey}', this.value)" placeholder="..."></td>`;
                     }
                 });
@@ -357,7 +358,7 @@ function renderQ() {
 	} else if (q.type === "image_labeling") {
 		STROKES_MAP[q.id] = q.strokes || [];
 		html += `<div class="image-labeling-container">`;
-		html += `<img src="${q.image_url}" class="labeling-image" data-qid="${q.id}" onload="renderStrokesOverlay(this)" alt="${q.text}">`;
+		html += `<img src="${escapeHtml(q.image_url)}" class="labeling-image" data-qid="${q.id}" onload="renderStrokesOverlay(this)" alt="${escapeHtml(q.text)}">`;
 		html += `<svg class="strokes-overlay" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:1;"></svg>`;
 		q.labels.forEach((lbl, idx) => {
 			html += `<div class="label-marker" style="left:${lbl.x}%; top:${lbl.y}%;">${idx + 1}</div>`;
@@ -368,7 +369,7 @@ function renderQ() {
 			const val = (userAnswers[q.id] && userAnswers[q.id][key]) || "";
 			html += `<div class="label-input-row">
 						<span class="label-number">${idx + 1}.</span>
-						<input type="text" class="text-input" value="${val}"
+						<input type="text" class="text-input" value="${escapeHtml(val)}"
 							   placeholder="Что обозначено цифрой ${idx + 1}?"
 							   oninput="saveLabelAnswer('${q.id}', '${key}', this.value)">
 					 </div>`;
@@ -508,15 +509,23 @@ async function finishTest() {
                 if (r.cells) {
                     r.cells.forEach((cell, colIndex) => {
                         if (cell.is_hint) return;
+                        const correctVal = (cell.value || "").toLowerCase().trim();
+                        if (!correctVal) return;
                         totalTaskCells++;
                         const uniqueKey = `${q.id}_r${rowIndex}_c${colIndex}`;
                         const userVal = (ans[uniqueKey] || "").toLowerCase().trim();
-                        const correctVal = (cell.value || "").toLowerCase().trim();
-                        if (correctVal === "") return;
                         if (userVal && (userVal === correctVal || userVal.includes(correctVal) || correctVal.includes(userVal))) {
                             correctCells++;
                         }
                     });
+                } else if (r.key !== undefined) {
+                    const correctVal = (r.correct_value || "").toLowerCase().trim();
+                    if (!correctVal) return;
+                    totalTaskCells++;
+                    const userVal = (ans[r.key] || "").toLowerCase().trim();
+                    if (userVal && (userVal === correctVal || userVal.includes(correctVal) || correctVal.includes(userVal))) {
+                        correctCells++;
+                    }
                 }
             });
             if (totalTaskCells > 0) {
@@ -575,14 +584,14 @@ async function finishTest() {
                 <li class="tasks-item ${statusClass}">
                     <div style="flex-grow:1; padding-left: 10px;">
                         <span class="task-type-badge">${typeName}</span>
-                        <strong>${item.text}</strong>
+                        <strong>${escapeHtml(item.text)}</strong>
                         <div style="margin-top:5px; font-size:13px; color:var(--text-light);">
-                            ${item.detail}<br>
+                            ${escapeHtml(item.detail)}<br>
                             <span style="color:var(--accent);">Получено: ${item.earned} из ${item.points}</span>
                         </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:10px; padding-right: 10px;">
-                        <span class="task-status-icon ${item.isCorrect ? 'ok' : 'bad'}">${item.isCorrect ? '✓' : '✗'}</span>
+                        <span class="task-status-icon ${item.isCorrect ? 'ok' : 'bad'}"><svg class="status-svg"><use href="${item.isCorrect ? '#i-check' : '#i-x'}"></use></svg></span>
                     </div>
                 </li>`;
         });
@@ -739,6 +748,7 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
     const container = document.getElementById('tasks-list-container');
     try {
         const data = JSON.parse(await apiGet('questions'));
+        fillCategorySuggestions(data.categories);
         let html = '';
         if (!data.categories || data.categories.length === 0) {
             html = '<p>Пока нет ни одного вопроса.</p>';
@@ -824,7 +834,7 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                     if (isAdmin) {
                         html += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-warn">Изменить</button>`;
                         if ((q.type === 'text_input' || q.type === 'table_fill' || q.type === 'image_labeling') && savedAns !== undefined) {
-                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-info">🔍 Проверить</button>`;
+                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-info"><svg class="btn-icon"><use href="#i-search"></use></svg>Проверить</button>`;
                         }
                         html += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-danger">Удалить</button>`;
                     }
@@ -875,71 +885,60 @@ async function editQuestion(catIndex, qIndex) {
     } catch (e) { alert("Ошибка: " + e.message); }
 }
 
+function fillCategorySuggestions(categories) {
+    const dl = document.getElementById('category-suggestions');
+    if (!dl) return;
+    dl.innerHTML = (categories || [])
+        .map(c => `<option value="${escapeHtml(c.name)}"></option>`)
+        .join('');
+}
+
 function fillSpecificFields(q) {
     if (q.type === 'multiple_choice') {
         const list = document.getElementById('mc-options-list');
+        if (!list) return;
         list.innerHTML = '';
-        q.options.forEach(opt => {
-            const div = document.createElement('div');
-            div.className = 'mc-option-row';
-            div.innerHTML = `<input type="text" class="text-input mc-opt-val" value="${opt}" placeholder="Вариант"><button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">-</button>`;
-            list.appendChild(div);
-        });
         const isMulti = q.is_multi_select === true;
         const multiCheck = document.getElementById('mc-is-multi');
         if (multiCheck) multiCheck.checked = isMulti;
-        if (isMulti) {
-            toggleMultiSelectUI();
-            const correctIndices = q.correct_indices || [];
-            correctIndices.forEach(idx => {
-                const cb = document.querySelector(`.mc-correct-check[value="${idx}"]`);
-                if (cb) cb.checked = true;
-            });
-        } else {
-            document.getElementById('mc-correct-index').value = q.correct_index || 0;
-        }
+        const correct = isMulti ? (q.correct_indices || []) : [q.correct_index];
+        q.options.forEach((opt, i) => addMcOption(opt, correct.includes(i)));
     } else if (q.type === 'text_input') {
-        document.getElementById('ti-accepted').value = (q.accepted_answers || []).join(', ');
+        const answersList = document.getElementById('ti-answers-list');
+        if (!answersList) return;
+        answersList.innerHTML = '';
+        const answers = q.accepted_answers || [];
+        if (answers.length) answers.forEach(a => addTiAnswer(a));
+        else addTiAnswer();
     } else if (q.type === 'table_fill') {
-        document.getElementById('tf-headers').value = (q.headers || []).join(', ');
-        const rowsList = document.getElementById('tf-rows-list');
-        rowsList.innerHTML = '';
+        let headers = Array.isArray(q.headers) ? [...q.headers] : [];
+        let rows = [];
         if (q.rows && q.rows[0] && q.rows[0].cells) {
-            q.rows.forEach((r, rowIdx) => {
-                const div = document.createElement('div');
-                div.className = 'tf-row-block';
-                let cellsHtml = '';
-                r.cells.forEach((cell, i) => {
-                    cellsHtml += `<div class="tf-cell-block"><label><b>Колонка ${i+1}</b></label><br><input type="text" class="text-input tf-cell-val" value="${cell.value}" style="width:70%; display:inline-block;"><label style="display:inline-block; margin-left:10px;"><input type="checkbox" class="tf-cell-hint" ${cell.is_hint ? 'checked' : ''}> Подсказка?</label></div>`;
-                });
-                div.innerHTML = `<strong>Строка ${rowIdx + 1}</strong>${cellsHtml}<button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">Удалить строку</button>`;
-                rowsList.appendChild(div);
-            });
+            rows = q.rows.map(r => r.cells.map(c => ({ value: c.value || '', is_hint: !!c.is_hint })));
         } else if (q.rows && q.rows[0] && q.rows[0].label !== undefined) {
-            q.rows.forEach(r => {
-                const div = document.createElement('div');
-                div.className = 'tf-row-block';
-                div.innerHTML = `<strong>Строка</strong><br><label>Метка:</label><input type="text" class="text-input tf-label" value="${r.label}"><label>Значение:</label><input type="text" class="text-input tf-value" value="${r.correct_value}"><button onclick="this.parentElement.remove()" class="btn-nav" style="color:red; float:right;">Удалить</button><div style="clear:both;"></div>`;
-                rowsList.appendChild(div);
-            });
+            headers = ['Название', 'Значение'];
+            rows = q.rows.map(r => [
+                { value: r.label || '', is_hint: true },
+                { value: r.correct_value || '', is_hint: false }
+            ]);
         }
+        if (headers.length === 0) headers = ['', ''];
+        if (rows.length === 0) rows = [headers.map(() => ({ value: '', is_hint: false }))];
+        renderTfGrid(headers, rows);
 	} else if (q.type === 'image_labeling') {
 		document.getElementById('il-image-url').value = q.image_url || '';
 		ilPendingStrokes = (q.strokes || []);   // сконвертируются в onload картинки
 		if (q.image_url) {
 			loadImageForEditing();
 			setTimeout(() => {
-				ilLabels = (q.labels || []).map(l => ({ x: l.x, y: l.y, color: l.color || '#dc3545' }));
+				ilLabels = (q.labels || []).map(l => ({
+					x: l.x,
+					y: l.y,
+					color: l.color || '#dc3545',
+					answer: (Array.isArray(l.accepted_answers) && l.accepted_answers.length) ? l.accepted_answers[0] : ''
+				}));
 				drawIlCanvas();
 				updateIlLabelsList();
-				setTimeout(() => {
-					const inputs = document.querySelectorAll('.il-label-answer');
-					(q.labels || []).forEach((lbl, idx) => {
-						if (inputs[idx] && lbl.accepted_answers && lbl.accepted_answers.length > 0) {
-							inputs[idx].value = lbl.accepted_answers[0];
-						}
-					});
-				}, 200);
 			}, 500);
 		}
 	}
@@ -985,28 +984,33 @@ function toggleTaskFields() {
     if (type === 'multiple_choice') {
         html = `
             <h4>Варианты ответов</h4>
-            <div id="mc-options-list">
-                <div class="mc-option-row"><input type="text" class="text-input mc-opt-val" placeholder="Вариант 1"><button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">-</button></div>
-                <div class="mc-option-row"><input type="text" class="text-input mc-opt-val" placeholder="Вариант 2"><button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">-</button></div>
-            </div>
-            <button onclick="addMcOption()" class="btn-nav">+ Добавить вариант</button>
-            <br><br>
-            <label style="display:block; margin-bottom:10px; font-weight:bold;">
-                <input type="checkbox" id="mc-is-multi" onchange="toggleMultiSelectUI()"> Несколько правильных вариантов
-            </label>
-            <div id="mc-correct-selection" style="display:none; padding:10px; border:1px dashed var(--border-input); border-radius:4px; background:var(--bg-input);">
-                <p style="margin-top:0; font-size:13px; color:var(--text-muted);">Отметьте правильные варианты:</p>
-                <div id="mc-correct-checkboxes"></div>
-            </div>
-            <div id="mc-single-index-block">
-                <label>Индекс правильного ответа (начинается с 0):</label>
-                <input type="number" id="mc-correct-index" value="0" min="0" class="text-input" style="width:80px;">
-            </div>
+            <p class="form-hint">Отметьте правильный вариант слева от текста. Если правильных несколько — включите режим ниже. Можно вставить готовый список из буфера (каждый вариант с новой строки).</p>
+            <label class="check-row"><input type="checkbox" id="mc-is-multi" onchange="toggleMultiSelectUI()"> Несколько правильных вариантов</label>
+            <div id="mc-options-list" onpaste="handleMcPaste(event)"></div>
+            <button type="button" class="btn-nav" onclick="addMcOption()">+ Добавить вариант</button>
         `;
     } else if (type === 'text_input') {
-        html = `<h4>Проверка ответа</h4><label>Разрешённые ответы (через запятую):</label><input type="text" id="ti-accepted" placeholder="ответ1, ответ2" class="text-input">`;
+        html = `
+            <h4>Допустимые ответы</h4>
+            <p class="form-hint">Ответ ученика засчитывается, если совпадает с любым из вариантов (регистр и лишние пробелы не важны). Можно вставить список из буфера — каждый вариант с новой строки.</p>
+            <div id="ti-answers-list" onpaste="handleTiPaste(event)"></div>
+            <button type="button" class="btn-nav" onclick="addTiAnswer()">+ Добавить вариант ответа</button>
+        `;
     } else if (type === 'table_fill') {
-        html = `<h4>Структура таблицы</h4><label>Заголовки колонок (через запятую):</label><input type="text" id="tf-headers" placeholder="Колонка 1, Колонка 2" class="text-input"><div id="tf-rows-list"></div><button onclick="addTfRow()" class="btn-nav">+ Добавить строку данных</button>`;
+        html = `
+            <h4>Таблица</h4>
+            <p class="form-hint">Впишите заголовки колонок и правильные значения. Галочка «П» помечает ячейку-подсказку: она будет видна ученику готовой. Можно скопировать таблицу в Excel и вставить её в левую верхнюю ячейку — заголовки и строки заполнятся сами.</p>
+            <div class="tf-scroll">
+                <table class="tf-grid" onpaste="handleTfPaste(event)">
+                    <thead><tr id="tf-head-row"></tr></thead>
+                    <tbody id="tf-body"></tbody>
+                </table>
+            </div>
+            <div class="tf-toolbar">
+                <button type="button" class="btn-nav" onclick="addTfColumn()">+ Колонка</button>
+                <button type="button" class="btn-nav" onclick="addTfRow()">+ Строка</button>
+            </div>
+        `;
     } else if (type === 'image_labeling') {
         html = `
             <h4>Изображение и метки</h4>
@@ -1020,60 +1024,247 @@ function toggleTaskFields() {
                     <input type="color" id="il-color" value="#dc3545" style="width:40px; height:30px; border:none; cursor:pointer;">
                     <label>Размер кисти:</label>
                     <input type="range" id="il-brush-size" min="1" max="20" value="3" style="width:100px;">
-                    <button onclick="setIlTool('draw')" class="btn-nav" id="il-tool-draw">✏️ Рисовать</button>
-                    <button onclick="setIlTool('place')" class="btn-nav" id="il-tool-place">📍 Поставить метку</button>
-                    <button onclick="undoIlStroke()" class="btn-nav">↩ Отменить</button>
-                    <button onclick="clearIlCanvas()" class="btn-nav" style="color:red;">🗑 Очистить</button>
+                    <button onclick="setIlTool('draw')" class="btn-nav" id="il-tool-draw"><svg class="btn-icon"><use href="#i-pen"></use></svg>Рисовать</button>
+                    <button onclick="setIlTool('place')" class="btn-nav" id="il-tool-place"><svg class="btn-icon"><use href="#i-pin"></use></svg>Поставить метку</button>
+                    <button onclick="undoIlStroke()" class="btn-nav"><svg class="btn-icon"><use href="#i-undo"></use></svg>Отменить</button>
+                    <button onclick="clearIlCanvas()" class="btn-nav" style="color:red;"><svg class="btn-icon"><use href="#i-trash"></use></svg>Очистить</button>
                 </div>
                 <div id="il-labels-list" style="padding:10px; max-height:200px; overflow-y:auto;"></div>
             </div>
         `;
     }
     container.innerHTML = html;
-}
-
-function toggleMultiSelectUI() {
-    const isMulti = document.getElementById('mc-is-multi').checked;
-    const multiBlock = document.getElementById('mc-correct-selection');
-    const singleBlock = document.getElementById('mc-single-index-block');
-    const checkboxesContainer = document.getElementById('mc-correct-checkboxes');
-    if (isMulti) {
-        multiBlock.style.display = 'block';
-        singleBlock.style.display = 'none';
-        const opts = Array.from(document.querySelectorAll('.mc-opt-val')).map(i => i.value.trim()).filter(v => v);
-        let cbHtml = '';
-        opts.forEach((opt, idx) => {
-            cbHtml += `<label style="display:block; margin:5px 0; cursor:pointer;"><input type="checkbox" class="mc-correct-check" value="${idx}" data-opt="${opt}"> ${opt}</label>`;
-        });
-        if (opts.length === 0) cbHtml = '<p style="color:var(--text-light);">Сначала добавьте варианты ответов выше.</p>';
-        checkboxesContainer.innerHTML = cbHtml;
-    } else {
-        multiBlock.style.display = 'none';
-        singleBlock.style.display = 'block';
+    if (type === 'multiple_choice') {
+        addMcOption();
+        addMcOption();
+    } else if (type === 'text_input') {
+        addTiAnswer();
+    } else if (type === 'table_fill') {
+        renderTfGrid(['', ''], [[{ value: '', is_hint: false }, { value: '', is_hint: false }]]);
     }
 }
 
-function addMcOption() {
+function mcIsMulti() {
+    const cb = document.getElementById('mc-is-multi');
+    return !!(cb && cb.checked);
+}
+
+function toggleMultiSelectUI() {
+    const isMulti = mcIsMulti();
+    const inputs = Array.from(document.querySelectorAll('.mc-correct'));
+    inputs.forEach(inp => {
+        const checked = inp.checked;
+        inp.type = isMulti ? 'checkbox' : 'radio';
+        inp.name = 'mc-correct';
+        inp.checked = checked;
+    });
+    if (!isMulti) {
+        const checked = inputs.filter(i => i.checked);
+        checked.slice(1).forEach(i => { i.checked = false; });
+    }
+}
+
+function addMcOption(value = '', checked = false, afterRow = null) {
     const list = document.getElementById('mc-options-list');
-    const div = document.createElement('div');
-    div.className = 'mc-option-row';
-    div.innerHTML = `<input type="text" class="text-input mc-opt-val" placeholder="Вариант ${list.children.length + 1}"><button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">-</button>`;
-    list.appendChild(div);
+    if (!list) return;
+    const isMulti = mcIsMulti();
+    const row = document.createElement('div');
+    row.className = 'mc-option-row';
+    row.innerHTML = `
+        <input type="${isMulti ? 'checkbox' : 'radio'}" name="mc-correct" class="mc-correct" ${checked ? 'checked' : ''} title="Правильный ответ">
+        <input type="text" class="text-input mc-opt-val" value="${escapeHtml(value)}" placeholder="Вариант ${list.children.length + 1}">
+        <button type="button" class="icon-btn" onclick="removeMcOption(this)" title="Удалить вариант"><svg class="inline-icon"><use href="#i-x"></use></svg></button>
+    `;
+    list.insertBefore(row, afterRow ? afterRow.nextSibling : null);
+    syncMcNumbers();
+    return row;
+}
+
+function removeMcOption(btn) {
+    const row = btn.closest('.mc-option-row');
+    if (row) row.remove();
+    syncMcNumbers();
+}
+
+function syncMcNumbers() {
+    document.querySelectorAll('#mc-options-list .mc-option-row').forEach((row, i) => {
+        const input = row.querySelector('.mc-opt-val');
+        if (input) input.placeholder = `Вариант ${i + 1}`;
+    });
+}
+
+function addTiAnswer(value = '', afterRow = null) {
+    const list = document.getElementById('ti-answers-list');
+    if (!list) return;
+    const row = document.createElement('div');
+    row.className = 'ti-answer-row';
+    row.innerHTML = `
+        <input type="text" class="text-input ti-answer-val" value="${escapeHtml(value)}" placeholder="Вариант ответа ${list.children.length + 1}">
+        <button type="button" class="icon-btn" onclick="removeTiAnswer(this)" title="Удалить вариант"><svg class="inline-icon"><use href="#i-x"></use></svg></button>
+    `;
+    list.insertBefore(row, afterRow ? afterRow.nextSibling : null);
+    return row;
+}
+
+function removeTiAnswer(btn) {
+    const row = btn.closest('.ti-answer-row');
+    if (row) row.remove();
+}
+
+/* === РЕДАКТОР ТАБЛИЦЫ === */
+function readTfState() {
+    const headers = Array.from(document.querySelectorAll('.tf-header-val')).map(inp => inp.value);
+    const rows = Array.from(document.querySelectorAll('#tf-body > tr')).map(tr =>
+        Array.from(tr.querySelectorAll('.tf-cell')).map(cell => ({
+            value: cell.querySelector('.tf-cell-val') ? cell.querySelector('.tf-cell-val').value : '',
+            is_hint: cell.querySelector('.tf-cell-hint') ? cell.querySelector('.tf-cell-hint').checked : false
+        }))
+    );
+    return { headers, rows };
+}
+
+function renderTfGrid(headers, rows) {
+    const headRow = document.getElementById('tf-head-row');
+    const body = document.getElementById('tf-body');
+    if (!headRow || !body) return;
+    const colCount = Math.max(headers.length, 1);
+    headRow.innerHTML = headers.map((h, i) => `
+        <th>
+            <div class="tf-head-cell">
+                <input type="text" class="text-input tf-header-val" value="${escapeHtml(h)}" placeholder="Колонка ${i + 1}">
+                <button type="button" class="icon-btn" onclick="removeTfColumn(${i})" title="Удалить колонку"><svg class="inline-icon"><use href="#i-x"></use></svg></button>
+            </div>
+        </th>
+    `).join('') + '<th class="tf-actions-col"></th>';
+    body.innerHTML = rows.map(row => {
+        let cellsHtml = '';
+        for (let i = 0; i < colCount; i++) {
+            const c = row[i] || { value: '', is_hint: false };
+            cellsHtml += `
+                <td class="tf-data-cell">
+                    <div class="tf-cell">
+                        <input type="text" class="text-input tf-cell-val" value="${escapeHtml(c.value || '')}" placeholder="Ответ">
+                        <label class="tf-hint" title="Показывать как подсказку"><input type="checkbox" class="tf-cell-hint" ${c.is_hint ? 'checked' : ''}> П</label>
+                    </div>
+                </td>
+            `;
+        }
+        return `<tr>${cellsHtml}<td class="tf-actions-col"><button type="button" class="icon-btn" onclick="removeTfRow(this)" title="Удалить строку"><svg class="inline-icon"><use href="#i-x"></use></svg></button></td></tr>`;
+    }).join('');
+}
+
+function addTfColumn() {
+    const state = readTfState();
+    state.headers.push('');
+    state.rows.forEach(r => r.push({ value: '', is_hint: false }));
+    renderTfGrid(state.headers, state.rows);
+}
+
+function removeTfColumn(idx) {
+    const state = readTfState();
+    if (state.headers.length <= 1) { alert('Должна остаться хотя бы одна колонка'); return; }
+    state.headers.splice(idx, 1);
+    state.rows.forEach(r => r.splice(idx, 1));
+    renderTfGrid(state.headers, state.rows);
 }
 
 function addTfRow() {
-    const list = document.getElementById('tf-rows-list');
-    const headersInput = document.getElementById('tf-headers').value.trim();
-    if (!headersInput) { alert("Сначала заполните заголовки колонок!"); return; }
-    const cols = headersInput.split(',');
-    const div = document.createElement('div');
-    div.className = 'tf-row-block';
-    let cellsHtml = '';
-    cols.forEach((colName, i) => {
-        cellsHtml += `<div class="tf-cell-block"><label><b>Колонка ${i+1}: ${colName.trim()}</b></label><br><input type="text" class="text-input tf-cell-val" placeholder="Введите правильный ответ..." style="width:70%; display:inline-block;"><label style="display:inline-block; margin-left:10px;"><input type="checkbox" class="tf-cell-hint"> Подсказка?</label></div>`;
+    const state = readTfState();
+    state.rows.push(state.headers.map(() => ({ value: '', is_hint: false })));
+    renderTfGrid(state.headers, state.rows);
+}
+
+function removeTfRow(btn) {
+    const tr = btn.closest('tr');
+    if (tr) tr.remove();
+}
+
+/* === ВСТАВКА ИЗ БУФЕРА (Excel / список) === */
+function clipboardLines(event) {
+    const text = event.clipboardData ? event.clipboardData.getData('text') : '';
+    if (!text || text.indexOf('\n') === -1) return null;
+    const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim() !== '');
+    return lines.length > 1 ? lines : null;
+}
+
+function handleMcPaste(event) {
+    const lines = clipboardLines(event);
+    if (!lines) return;
+    event.preventDefault();
+    const target = event.target;
+    const input = target.classList && target.classList.contains('mc-opt-val') ? target : null;
+    if (!input) { lines.forEach(v => addMcOption(v.trim())); return; }
+    const row = input.closest('.mc-option-row');
+    input.value = lines[0].trim();
+    let last = row;
+    lines.slice(1).forEach(v => { last = addMcOption(v.trim(), false, last) || last; });
+}
+
+function handleTiPaste(event) {
+    const lines = clipboardLines(event);
+    if (!lines) return;
+    event.preventDefault();
+    const target = event.target;
+    const input = target.classList && target.classList.contains('ti-answer-val') ? target : null;
+    if (!input) { lines.forEach(v => addTiAnswer(v.trim())); return; }
+    const row = input.closest('.ti-answer-row');
+    input.value = lines[0].trim();
+    let last = row;
+    lines.slice(1).forEach(v => { last = addTiAnswer(v.trim(), last) || last; });
+}
+
+function handleTfPaste(event) {
+    const text = event.clipboardData ? event.clipboardData.getData('text') : '';
+    const clean = text.replace(/\r/g, '');
+    if (!clean || !/[\t\n]/.test(clean)) return;
+    const target = event.target;
+    const isHeader = target.classList && target.classList.contains('tf-header-val');
+    const isCell = target.classList && target.classList.contains('tf-cell-val');
+    if (!isHeader && !isCell) return;
+    event.preventDefault();
+
+    const matrix = clean.split('\n').filter(l => l.trim() !== '').map(l => {
+        const cells = l.split('\t');
+        while (cells.length > 1 && cells[cells.length - 1].trim() === '') cells.pop();
+        return cells;
     });
-    div.innerHTML = `<strong>Строка ${list.children.length + 1}</strong>${cellsHtml}<button onclick="this.parentElement.remove()" class="btn-nav" style="color:red;">Удалить строку</button>`;
-    list.appendChild(div);
+    if (matrix.length === 0) return;
+
+    let startCol = 0;
+    let startRow = -1; // -1 = строка заголовков
+    if (isHeader) {
+        startCol = Array.from(document.querySelectorAll('.tf-header-val')).indexOf(target);
+    } else {
+        const tr = target.closest('tr');
+        const cells = Array.from(tr.querySelectorAll('.tf-cell-val'));
+        startCol = cells.indexOf(target);
+        startRow = Array.from(document.querySelectorAll('#tf-body > tr')).indexOf(tr);
+    }
+    if (startCol < 0) startCol = 0;
+    if (startRow < -1) startRow = -1;
+
+    const width = Math.max.apply(null, matrix.map(r => r.length).concat([1]));
+    const state = readTfState();
+    while (state.headers.length < startCol + width) state.headers.push('');
+
+    matrix.forEach((cells, ri) => {
+        const combined = startRow + ri;
+        if (combined < 0) {
+            cells.forEach((val, ci) => { state.headers[startCol + ci] = (val || '').trim(); });
+            return;
+        }
+        while (state.rows.length <= combined) state.rows.push([]);
+        const row = state.rows[combined];
+        while (row.length < startCol + cells.length) row.push({ value: '', is_hint: false });
+        cells.forEach((val, ci) => {
+            const col = startCol + ci;
+            if (!row[col]) row[col] = { value: '', is_hint: false };
+            row[col].value = (val || '').trim();
+        });
+    });
+
+    state.rows.forEach(r => { while (r.length < state.headers.length) r.push({ value: '', is_hint: false }); });
+    renderTfGrid(state.headers, state.rows);
 }
 
 async function saveNewQuestion() {
@@ -1086,45 +1277,43 @@ async function saveNewQuestion() {
     let questionObj = { id: Date.now(), type, text, points };
     try {
         if (type === 'multiple_choice') {
-            const opts = Array.from(document.querySelectorAll('.mc-opt-val')).map(i => i.value.trim()).filter(v => v);
-            const isMulti = document.getElementById('mc-is-multi')?.checked;
+            const rows = Array.from(document.querySelectorAll('#mc-options-list .mc-option-row')).map(row => ({
+                value: row.querySelector('.mc-opt-val').value.trim(),
+                checked: row.querySelector('.mc-correct').checked
+            })).filter(r => r.value !== '');
+            const opts = rows.map(r => r.value);
+            const isMulti = mcIsMulti();
             if (opts.length < 2) throw new Error("Нужно минимум 2 варианта");
+            const correctIndices = rows.map((r, i) => r.checked ? i : -1).filter(i => i >= 0);
             questionObj.options = opts;
-            questionObj.is_multi_select = isMulti;
             if (isMulti) {
-                const checkedBoxes = document.querySelectorAll('.mc-correct-check:checked');
-                const correctIndices = Array.from(checkedBoxes).map(cb => parseInt(cb.value));
-                if (correctIndices.length === 0) throw new Error("Выберите хотя бы один правильный вариант!");
-                questionObj.correct_indices = correctIndices.sort((a, b) => a - b);
+                if (correctIndices.length === 0) throw new Error("Отметьте хотя бы один правильный вариант");
+                questionObj.is_multi_select = true;
+                questionObj.correct_indices = correctIndices;
                 delete questionObj.correct_index;
             } else {
-                const correctIdx = parseInt(document.getElementById('mc-correct-index').value);
-                if (isNaN(correctIdx) || correctIdx < 0 || correctIdx >= opts.length) throw new Error(`Неверный индекс (от 0 до ${opts.length - 1})`);
-                questionObj.correct_index = correctIdx;
+                if (correctIndices.length !== 1) throw new Error("Отметьте один правильный вариант");
+                questionObj.correct_index = correctIndices[0];
                 delete questionObj.correct_indices;
                 delete questionObj.is_multi_select;
             }
         } else if (type === 'text_input') {
-            const accStr = document.getElementById('ti-accepted').value.trim();
-            if (!accStr) throw new Error("Укажите правильный ответ");
-            questionObj.accepted_answers = accStr.split(',').map(s => s.trim().toLowerCase());
+            const answers = Array.from(document.querySelectorAll('.ti-answer-val'))
+                .map(i => i.value.trim().toLowerCase())
+                .filter(v => v);
+            if (answers.length === 0) throw new Error("Укажите хотя бы один правильный ответ");
+            questionObj.accepted_answers = answers;
         } else if (type === 'table_fill') {
-            const headersStr = document.getElementById('tf-headers').value.trim();
-            if (!headersStr) throw new Error("Укажите заголовки");
-            questionObj.headers = headersStr.split(',').map(h => h.trim());
-            const rowEls = document.querySelectorAll('#tf-rows-list > div');
-            if (rowEls.length === 0) throw new Error("Добавьте хотя бы одну строку");
+            const state = readTfState();
+            const headers = state.headers.map(h => h.trim());
+            if (headers.length === 0 || headers.some(h => !h)) throw new Error("Заполните все заголовки колонок");
+            questionObj.headers = headers;
             questionObj.rows = [];
-            rowEls.forEach(el => {
-                const cellVals = el.querySelectorAll('.tf-cell-val');
-                const cellHints = el.querySelectorAll('.tf-cell-hint');
-                const rowData = { cells: [] };
-                for (let i = 0; i < cellVals.length; i++) {
-                    rowData.cells.push({ value: cellVals[i].value.trim(), is_hint: cellHints[i].checked });
-                }
-                if (rowData.cells.some(c => c.value !== "" || c.is_hint)) questionObj.rows.push(rowData);
+            state.rows.forEach(row => {
+                const cells = row.map(c => ({ value: (c.value || '').trim(), is_hint: !!c.is_hint }));
+                if (cells.some(c => c.value !== '' || c.is_hint)) questionObj.rows.push({ cells });
             });
-            if (questionObj.rows.length === 0) throw new Error("Все строки пустые");
+            if (questionObj.rows.length === 0) throw new Error("Добавьте хотя бы одну заполненную строку");
 		} else if (type === 'image_labeling') {
 			const imageUrl = document.getElementById('il-image-url').value.trim();
 			if (!imageUrl) throw new Error("Укажите URL изображения");
@@ -1140,7 +1329,8 @@ async function saveNewQuestion() {
 			const answerInputs = document.querySelectorAll('.il-label-answer');
 			questionObj.labels = ilLabels.map((lbl, idx) => {
 				const answerInput = answerInputs[idx];
-				const answer = answerInput ? answerInput.value.trim() : "";
+				const stored = lbl.answer !== undefined && lbl.answer !== null ? String(lbl.answer).trim() : '';
+				const answer = stored !== '' ? stored : (answerInput ? answerInput.value.trim() : "");
 				return {
 					x: lbl.x,
 					y: lbl.y,
@@ -1199,7 +1389,9 @@ async function renderModeration() {
     });
     let html = '';
     filtered.forEach(sub => {
-        const statusLabel = sub.status === 'pending' ? '⏳ Ожидает' : sub.status === 'approved' ? '✓ Принят' : '✗ Отклонён';
+        const statusIcon = sub.status === 'pending' ? '#i-clock' : sub.status === 'approved' ? '#i-check' : '#i-x';
+        const statusText = sub.status === 'pending' ? 'Ожидает' : sub.status === 'approved' ? 'Принят' : 'Отклонён';
+        const statusLabel = `<svg class="inline-icon${sub.status === 'pending' ? ' clock' : ''}"><use href="${statusIcon}"></use></svg> ${statusText}`;
         html += `
             <div class="moderation-card status-${sub.status}">
                 <div class="moderation-header">
@@ -1213,8 +1405,8 @@ async function renderModeration() {
                 <div class="moderation-answer" style="background:var(--bg-status-correct);">${sub.correctAnswer}</div>
                 ${sub.status === 'pending' ? `
                     <div class="moderation-actions">
-                        <button onclick="handleModeration('${sub.id}', 'approved')" class="btn-approve">✓ Принять</button>
-                        <button onclick="handleModeration('${sub.id}', 'rejected')" class="btn-reject">✗ Отклонить</button>
+                        <button onclick="handleModeration('${sub.id}', 'approved')" class="btn-approve"><svg class="btn-icon"><use href="#i-check"></use></svg>Принять</button>
+                        <button onclick="handleModeration('${sub.id}', 'rejected')" class="btn-reject"><svg class="btn-icon"><use href="#i-x"></use></svg>Отклонить</button>
                     </div>
                 ` : ''}
             </div>
@@ -1242,7 +1434,7 @@ function formatAnswer(answer, type) {
             return Object.entries(answer).map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>');
         }
     }
-    return String(answer);
+    return escapeHtml(String(answer));
 }
 
 function filterModeration(filter) {
@@ -1262,7 +1454,7 @@ async function updateModerationBadge() {
     const pendingCount = subs.filter(s => s.status === 'pending').length;
     const badge = document.getElementById('moderation-badge');
     const link = document.getElementById('moderation-link');
-    if (link) link.style.display = 'block';
+    if (link) link.style.display = 'flex';
     if (badge) {
         if (pendingCount > 0) {
             badge.innerText = pendingCount;
@@ -1302,8 +1494,8 @@ async function openQuestionModeration(questionId, questionType) {
                 <div style="font-size:12px; color:var(--text-light); margin-bottom:5px;">Эталон:</div>
                 <div class="moderation-answer" style="background:var(--bg-status-correct);">${sub.correctAnswer}</div>
                 <div class="moderation-actions">
-                    <button onclick="handleQuestionModeration('${sub.id}', 'approved', '${questionId}')" class="btn-approve">✓ Принять</button>
-                    <button onclick="handleQuestionModeration('${sub.id}', 'rejected', '${questionId}')" class="btn-reject">✗ Отклонить</button>
+                    <button onclick="handleQuestionModeration('${sub.id}', 'approved', '${questionId}')" class="btn-approve"><svg class="btn-icon"><use href="#i-check"></use></svg>Принять</button>
+                    <button onclick="handleQuestionModeration('${sub.id}', 'rejected', '${questionId}')" class="btn-reject"><svg class="btn-icon"><use href="#i-x"></use></svg>Отклонить</button>
                 </div>
             </div>
         `;
@@ -1354,7 +1546,7 @@ function loadImageForEditing() {
         const coords = getIlCoords(e);
         if (ilCurrentTool === 'place') {
             const color = document.getElementById('il-color').value;
-            ilLabels.push({ x: coords.px, y: coords.py, color, number: ilLabels.length + 1 });
+            ilLabels.push({ x: coords.px, y: coords.py, color, number: ilLabels.length + 1, answer: '' });
             drawIlCanvas();
             updateIlLabelsList();
         } else {
@@ -1511,14 +1703,30 @@ function updateIlLabelsList() {
     const list = document.getElementById('il-labels-list');
     if (!list) return;
     let html = '<h5>Метки (укажите правильные ответы):</h5>';
+    if (ilLabels.length === 0) {
+        html += '<p class="form-hint" style="margin:0;">Выберите «Поставить метку» и кликните по изображению. Затем впишите ответ для каждой метки.</p>';
+    }
     ilLabels.forEach((lbl, idx) => {
-        html += `<div style="margin-bottom:8px; padding:8px; background:var(--bg-input); border-radius:4px;">
-            <strong>Метка ${idx + 1}</strong> (цвет: <span style="color:${lbl.color};">●</span>)<br>
-            <input type="text" class="text-input il-label-answer" data-idx="${idx}" 
-                   placeholder="Правильный ответ для метки ${idx+1}" style="margin-top:5px;">
+        html += `<div class="il-label-row">
+            <span class="il-label-badge" style="background:${escapeHtml(lbl.color || '#dc3545')};">${idx + 1}</span>
+            <input type="text" class="text-input il-label-answer" data-idx="${idx}"
+                   value="${escapeHtml(lbl.answer || '')}"
+                   oninput="updateIlLabelAnswer(${idx}, this.value)"
+                   placeholder="Правильный ответ для метки ${idx + 1}">
+            <button type="button" class="icon-btn" onclick="removeIlLabel(${idx})" title="Удалить метку"><svg class="inline-icon"><use href="#i-x"></use></svg></button>
         </div>`;
     });
     list.innerHTML = html;
+}
+
+function updateIlLabelAnswer(idx, value) {
+    if (ilLabels[idx]) ilLabels[idx].answer = value;
+}
+
+function removeIlLabel(idx) {
+    ilLabels.splice(idx, 1);
+    drawIlCanvas();
+    updateIlLabelsList();
 }
 
 // === ТЕМА ===
@@ -1529,7 +1737,12 @@ function toggleTheme() {
 }
 function updateThemeButton(isDark) {
     const btn = document.getElementById('theme-toggle');
-    if (btn) btn.innerText = isDark ? '☀️ Светлая тема' : '🌙 Тёмная тема';
+    if (!btn) return;
+    const use = btn.querySelector('use');
+    if (use) use.setAttribute('href', isDark ? '#i-sun' : '#i-moon');
+    const label = document.getElementById('theme-label');
+    if (label) label.innerText = isDark ? 'Светлая тема' : 'Тёмная тема';
+    btn.title = isDark ? 'Включить светлую тему' : 'Включить тёмную тему';
 }
 function applySavedTheme() {
     const saved = localStorage.getItem('biology_theme');
@@ -1540,7 +1753,11 @@ function applySavedTheme() {
 }
 
 // === ВЫЕЗЖАЮЩАЯ БОКОВАЯ ПАНЕЛЬ ===
+const SIDEBAR_WIDE_QUERY = window.matchMedia('(min-width: 900px)');
+function isWideSidebar() { return SIDEBAR_WIDE_QUERY.matches; }
+
 function openSidebar() {
+    if (isWideSidebar()) return;
     document.getElementById('sidebar').classList.add('open');
     document.getElementById('sidebar-overlay').classList.add('show');
     document.getElementById('burger-btn').classList.add('active');
@@ -1548,6 +1765,7 @@ function openSidebar() {
 }
 
 function closeSidebar() {
+    if (isWideSidebar()) return;
     document.getElementById('sidebar').classList.remove('open');
     document.getElementById('sidebar-overlay').classList.remove('show');
     document.getElementById('burger-btn').classList.remove('active');
@@ -1558,6 +1776,59 @@ function toggleSidebar() {
     document.getElementById('sidebar').classList.contains('open') ? closeSidebar() : openSidebar();
 }
 
+// === СВОРАЧИВАНИЕ САЙДБАРА ДО ИКОНОК (десктоп) ===
+function updateCollapseButton(collapsed) {
+    const btn = document.getElementById('sidebar-collapse');
+    if (!btn) return;
+    const use = btn.querySelector('use');
+    if (use) use.setAttribute('href', collapsed ? '#i-chevron-right' : '#i-chevron-left');
+    btn.title = collapsed ? 'Развернуть меню' : 'Свернуть меню';
+    btn.setAttribute('aria-label', btn.title);
+}
+
+function applySidebarState() {
+    const collapsed = localStorage.getItem('biology_sidebar_collapsed') === '1';
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.toggle('collapsed', collapsed);
+    document.body.classList.toggle('sidebar-rail', collapsed);
+    updateCollapseButton(collapsed);
+}
+
+function toggleSidebarCollapse() {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return;
+    const collapsed = sidebar.classList.toggle('collapsed');
+    document.body.classList.toggle('sidebar-rail', collapsed);
+    localStorage.setItem('biology_sidebar_collapsed', collapsed ? '1' : '0');
+    updateCollapseButton(collapsed);
+}
+
+function expandSidebarFromRail() {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || !sidebar.classList.contains('collapsed')) return;
+    sidebar.classList.remove('collapsed');
+    document.body.classList.remove('sidebar-rail');
+    localStorage.setItem('biology_sidebar_collapsed', '0');
+    updateCollapseButton(false);
+    const auth = document.getElementById('auth-section');
+    const input = document.getElementById('login-input');
+    if (input && auth && auth.style.display !== 'none') {
+        setTimeout(() => input.focus(), 250);
+    }
+}
+
+// При переходе на мобильную ширину убираем десктопные состояния
+function syncSidebarMode() {
+    if (!isWideSidebar()) {
+        const overlay = document.getElementById('sidebar-overlay');
+        if (overlay) overlay.classList.remove('show');
+        document.body.classList.remove('sidebar-open');
+    }
+}
+if (SIDEBAR_WIDE_QUERY.addEventListener) {
+    SIDEBAR_WIDE_QUERY.addEventListener('change', syncSidebarMode);
+}
+
 // Закрытие по Escape
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeSidebar();
@@ -1566,6 +1837,9 @@ document.addEventListener('keydown', (e) => {
 // === ИНИЦИАЛИЗАЦИЯ ===
 window.onload = async () => {
     applySavedTheme();
+    applySidebarState();
+    syncSidebarMode();
+    showPage('home');
     await loadData();
     const savedUser = localStorage.getItem("biology_user");
     if (savedUser) {
