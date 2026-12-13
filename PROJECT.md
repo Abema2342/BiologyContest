@@ -135,10 +135,12 @@ biologydata/
 - Микровзаимодействия: сдвиг пунктов меню и задач при наведении, масштаб иконок, подъём кнопок, тень карточек модерации
 - Всё отключается при системной настройке `prefers-reduced-motion: reduce`
 
-### Тёмная тема
-- Переключается тумблером в сайдбаре
+### Тема оформления
+- Кнопка темы внизу сайдбара открывает маленькое меню рядом с ней: «Тёмная», «Светлая», «Системная»
+- «Системная» следует за настройкой ОС (`prefers-color-scheme`) и переключается вместе с ней
+- Активный пункт подсвечен и отмечен галочкой; меню закрывается по клику вне, повторному нажатию и Escape
 - Все цвета через CSS-переменные (`--bg-body`, `--text-main`, `--accent` и т.д.)
-- Сохраняется в `localStorage` под ключом `biology_theme`
+- Выбор сохраняется в `localStorage` под ключом `biology_theme` (`dark` / `light` / `system`, по умолчанию `dark`)
 
 ### Авторизация
 - Простая: логин+пароль в `users.json`
@@ -199,7 +201,7 @@ biologydata/
 - `loadImageForEditing()` / `drawIlCanvas()` / `renderStrokesOverlay()` — канвас для картинок
 - `updateIlLabelsList()` / `updateIlLabelAnswer()` / `removeIlLabel()` — метки и ответы на картинке
 - `handleIlFileUpload()` — загрузка картинки с компьютера (сжатие в data URL); `normalizeImageUrl()` — приведение GitHub-ссылок к raw
-- `toggleTheme()` — переключение темы
+- `setTheme()` / `applyThemeMode()` / `applySavedTheme()` — выбор темы (тёмная/светлая/системная); `toggleThemeMenu()` / `openThemeMenu()` / `closeThemeMenu()` — всплывающее меню у кнопки темы
 - `openSidebar()` / `closeSidebar()` / `toggleSidebar()` — боковая панель (на мобильных — выезжающая, на десктопе — постоянная)
 - `toggleSidebarCollapse()` / `applySidebarState()` / `expandSidebarFromRail()` — сворачивание десктопного сайдбара до иконок (состояние в `biology_sidebar_collapsed`)
 

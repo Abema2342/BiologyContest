@@ -1045,6 +1045,50 @@ body.sidebar-open { overflow: hidden; }
 /* === КНОПКА ТЕМЫ === */
 #theme-toggle { width: 100%; }
 
+/* === МЕНЮ ВЫБОРА ТЕМЫ === */
+.theme-menu {
+    position: fixed;
+    z-index: 1200;
+    display: none;
+    min-width: 170px;
+    padding: 4px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border-main);
+    border-radius: 10px;
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+.theme-menu.show {
+    display: block;
+    animation: themeMenuIn .14s ease-out;
+}
+@keyframes themeMenuIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.theme-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: .8125rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background .12s ease, color .12s ease;
+}
+.theme-menu-item:hover { background: var(--bg-menu-hover); color: var(--text-main); }
+.theme-menu-item.active { background: var(--accent-soft); color: var(--accent); }
+.theme-menu-item .inline-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.theme-menu-item .theme-menu-check { margin-left: auto; opacity: 0; width: 14px; height: 14px; }
+.theme-menu-item.active .theme-menu-check { opacity: 1; }
+
 /* === СКРОЛЛБАР === */
 * { scrollbar-width: thin; scrollbar-color: var(--border-input) transparent; }
 ::-webkit-scrollbar { width: .45rem; height: .45rem; }

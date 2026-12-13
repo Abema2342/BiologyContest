@@ -1827,26 +1827,102 @@ function removeIlLabel(idx) {
 }
 
 // === ТЕМА ===
-function toggleTheme() {
-    const isDark = document.body.classList.toggle('dark-theme');
-    localStorage.setItem('biology_theme', isDark ? 'dark' : 'light');
-    updateThemeButton(isDark);
+const THEME_MODES = ['dark', 'light', 'system'];
+const SYSTEM_DARK_QUERY = window.matchMedia('(prefers-color-scheme: dark)');
+
+function getStoredThemeMode() {
+    const saved = localStorage.getItem('biology_theme');
+    return THEME_MODES.includes(saved) ? saved : 'dark';
 }
-function updateThemeButton(isDark) {
+
+function resolveIsDark(mode) {
+    if (mode === 'system') return SYSTEM_DARK_QUERY.matches;
+    return mode === 'dark';
+}
+
+function updateThemeButton(mode, isDark) {
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
     const use = btn.querySelector('use');
-    if (use) use.setAttribute('href', isDark ? '#i-sun' : '#i-moon');
+    if (use) use.setAttribute('href', mode === 'system' ? '#i-monitor' : (isDark ? '#i-moon' : '#i-sun'));
     const label = document.getElementById('theme-label');
-    if (label) label.innerText = isDark ? 'Светлая тема' : 'Тёмная тема';
-    btn.title = isDark ? 'Включить светлую тему' : 'Включить тёмную тему';
+    if (label) label.innerText = mode === 'system' ? 'Системная тема' : (isDark ? 'Тёмная тема' : 'Светлая тема');
+    btn.title = 'Тема оформления';
 }
-function applySavedTheme() {
-    const saved = localStorage.getItem('biology_theme');
-    // По умолчанию — тёмная тема (как в референсе), светлая только по явному переключению
-    const isDark = saved !== 'light';
+
+function updateThemeMenuState(mode) {
+    document.querySelectorAll('.theme-menu-item').forEach(item => {
+        const active = item.dataset.theme === mode;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+}
+
+function applyThemeMode(mode) {
+    const isDark = resolveIsDark(mode);
     document.body.classList.toggle('dark-theme', isDark);
-    updateThemeButton(isDark);
+    document.body.dataset.theme = mode;
+    updateThemeButton(mode, isDark);
+    updateThemeMenuState(mode);
+}
+
+function applySavedTheme() {
+    applyThemeMode(getStoredThemeMode());
+}
+
+function setTheme(mode) {
+    if (!THEME_MODES.includes(mode)) return;
+    localStorage.setItem('biology_theme', mode);
+    applyThemeMode(mode);
+    closeThemeMenu();
+}
+
+function openThemeMenu() {
+    const menu = document.getElementById('theme-menu');
+    const btn = document.getElementById('theme-toggle');
+    if (!menu || !btn) return;
+    updateThemeMenuState(getStoredThemeMode());
+    menu.classList.add('show');
+    const r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    let left = r.right + 10;
+    if (left + mw > window.innerWidth - 8) left = r.left - mw - 10;
+    left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+    let top = r.bottom - mh;
+    top = Math.max(8, Math.min(top, window.innerHeight - mh - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+}
+
+function closeThemeMenu() {
+    const menu = document.getElementById('theme-menu');
+    if (menu) menu.classList.remove('show');
+}
+
+function toggleThemeMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById('theme-menu');
+    if (!menu) return;
+    if (menu.classList.contains('show')) closeThemeMenu(); else openThemeMenu();
+}
+
+// Закрытие меню темы по клику вне его и по Escape
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('theme-menu');
+    if (!menu || !menu.classList.contains('show')) return;
+    if (!menu.contains(e.target)) closeThemeMenu();
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeThemeMenu();
+});
+window.addEventListener('resize', closeThemeMenu);
+
+// Режим «Системная» реагирует на смену темы в ОС
+if (SYSTEM_DARK_QUERY.addEventListener) {
+    SYSTEM_DARK_QUERY.addEventListener('change', () => {
+        if (getStoredThemeMode() === 'system') applyThemeMode('system');
+    });
 }
 
 // === ВЫЕЗЖАЮЩАЯ БОКОВАЯ ПАНЕЛЬ ===

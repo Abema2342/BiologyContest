@@ -29,6 +29,7 @@
         <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.4 3.1-5.6 7-5.6s7 2.2 7 5.6"/></symbol>
         <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
         <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+        <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6M12 17v4"/></symbol>
     </svg>
 
     <div class="container">
@@ -51,7 +52,7 @@
     </nav>
 
     <div class="sidebar-footer">
-        <button id="theme-toggle" class="menu-item" onclick="toggleTheme()" title="Сменить тему"><span class="menu-icon"><svg><use href="#i-sun"></use></svg></span> <span id="theme-label" class="menu-label">Светлая тема</span></button>
+        <button id="theme-toggle" class="menu-item" onclick="toggleThemeMenu(event)" title="Тема оформления"><span class="menu-icon"><svg><use href="#i-moon"></use></svg></span> <span id="theme-label" class="menu-label">Тёмная тема</span></button>
         <div id="auth-section">
             <input type="text" id="login-input" placeholder="Логин" class="text-input">
             <input type="password" id="pass-input" placeholder="Пароль" class="text-input">
@@ -187,4 +188,23 @@
 <button id="burger-btn" class="burger-btn" onclick="toggleSidebar()" aria-label="Меню">
     <span></span><span></span><span></span>
 </button>
+
+<!-- Меню выбора темы -->
+<div id="theme-menu" class="theme-menu" role="menu" aria-label="Тема оформления">
+    <button type="button" class="theme-menu-item" data-theme="dark" role="menuitem" onclick="setTheme('dark')">
+        <svg class="inline-icon"><use href="#i-moon"></use></svg>
+        <span>Тёмная</span>
+        <svg class="inline-icon theme-menu-check"><use href="#i-check"></use></svg>
+    </button>
+    <button type="button" class="theme-menu-item" data-theme="light" role="menuitem" onclick="setTheme('light')">
+        <svg class="inline-icon"><use href="#i-sun"></use></svg>
+        <span>Светлая</span>
+        <svg class="inline-icon theme-menu-check"><use href="#i-check"></use></svg>
+    </button>
+    <button type="button" class="theme-menu-item" data-theme="system" role="menuitem" onclick="setTheme('system')">
+        <svg class="inline-icon"><use href="#i-monitor"></use></svg>
+        <span>Системная</span>
+        <svg class="inline-icon theme-menu-check"><use href="#i-check"></use></svg>
+    </button>
+</div>
 </html>
