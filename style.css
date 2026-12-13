@@ -279,7 +279,8 @@ h4 { font-size: .9375rem; line-height: 1.375rem; }
 .main-content {
     width: 100%;
     padding: 76px 28px 28px;
-    overflow-y: auto;
+    /* visible (а не auto), иначе position: sticky у списка тем не работает */
+    overflow: visible;
     color: var(--text-main);
 }
 
@@ -739,6 +740,137 @@ body.sidebar-open { overflow: hidden; }
 
 .tasks-actions { display: flex; gap: .5rem; align-items: center; }
 
+/* === ТЕМЫ: КАРТОЧКИ + СПИСОК СБОКУ === */
+.topics-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 20px;
+    align-items: start;
+    margin-top: 4px;
+}
+.topics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-content: start;
+}
+.topic-card {
+    display: flex;
+    flex-direction: column;
+    height: 460px;
+    background: var(--bg-page);
+    border: 1px solid var(--border-main);
+    border-radius: 12px;
+    overflow: hidden;
+}
+.topic-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border-main);
+    background: var(--bg-container);
+}
+.topic-card-title {
+    margin: 0;
+    font-size: .9375rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    color: var(--text-main);
+}
+.topic-card-meta {
+    font-size: .6875rem;
+    color: var(--text-light);
+    white-space: nowrap;
+}
+.topic-card-body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.topic-tasks {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+}
+.topic-tasks .tasks-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    padding: .75rem .9rem .75rem 1rem;
+}
+.task-main { min-width: 0; line-height: 1.45; }
+.task-side { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.task-side .task-points { margin: 0 auto 0 0; }
+
+.topics-nav {
+    position: sticky;
+    top: 88px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px;
+    background: var(--bg-page);
+    border: 1px solid var(--border-main);
+    border-radius: 12px;
+    max-height: calc(100vh - 112px);
+    overflow-y: auto;
+}
+.topics-nav-title {
+    margin: 2px 8px 8px;
+    font-size: .6875rem;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--text-light);
+}
+.topics-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: .8125rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+}
+.topics-nav-item:hover { background: var(--bg-menu-hover); color: var(--text-main); }
+.topics-nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topics-nav-count { flex-shrink: 0; font-size: .6875rem; color: var(--text-light); }
+
+/* Вспышка выбранной темы (ровно на секунду) */
+@keyframes topicFlash {
+    0% {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent),
+                    0 0 26px 3px color-mix(in srgb, var(--accent) 40%, transparent);
+    }
+    60% {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent),
+                    0 0 16px 1px color-mix(in srgb, var(--accent) 25%, transparent);
+    }
+    100% {
+        border-color: var(--border-main);
+        box-shadow: none;
+    }
+}
+.topic-card.topic-flash { animation: topicFlash 1s ease-out; }
+@keyframes topicNavFlash {
+    0% { background: var(--accent-soft); color: var(--accent); }
+    100% { background: transparent; color: var(--text-muted); }
+}
+.topics-nav-item.nav-flash { animation: topicNavFlash 1s ease-out; }
+
 /* === РЕДАКТОР JSON === */
 #editor-area {
     width: 100%;
@@ -1097,11 +1229,28 @@ body.sidebar-open { overflow: hidden; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-light); }
 
 /* === АДАПТИВНОСТЬ === */
+@media (max-width: 1199px) {
+    .topics-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 899px) {
+    .topics-layout { grid-template-columns: 1fr; }
+    .topics-nav {
+        position: static;
+        order: -1;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        max-height: none;
+    }
+    .topics-nav-title { width: 100%; margin-bottom: 2px; }
+    .topics-nav-item { width: auto; }
+}
 @media (max-width: 768px) {
     .main-content { padding: 70px 14px 20px; }
     .tasks-item { flex-direction: column; align-items: flex-start; gap: 8px; }
     .tasks-actions { width: 100%; justify-content: flex-end; }
     .container { border: none; }
+    .topic-card { height: 420px; }
 }
 
 /* Десктоп: бургер и затемнение не нужны — сайдбар постоянный */

@@ -745,19 +745,64 @@ async function openTasksList() {
     loadAndRenderTasks(userHistory, submissions);
 }
 
+// Склонение слова «вопрос» для счётчиков
+function questionsWord(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return 'вопрос';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'вопроса';
+    return 'вопросов';
+}
+
+// Клик по теме сбоку: прокручиваем к карточке и подсвечиваем её на секунду
+function focusTopic(index) {
+    const card = document.getElementById('topic-card-' + index);
+    const nav = document.querySelector('.topics-nav-item[data-topic-nav="' + index + '"]');
+
+    if (nav) {
+        nav.classList.remove('nav-flash');
+        void nav.offsetWidth;
+        nav.classList.add('nav-flash');
+        setTimeout(() => nav.classList.remove('nav-flash'), 1000);
+    }
+    if (!card) return;
+
+    // Мгновенная (без анимации) прокрутка: надёжно работает и при скрытой вкладке,
+    // а внимание всё равно привлекает вспышка карточки.
+    const rect = card.getBoundingClientRect();
+    const margin = 24;
+    if (rect.top < margin || rect.bottom > window.innerHeight - margin) {
+        const targetY = window.scrollY + rect.top - Math.max(margin, (window.innerHeight - rect.height) / 2);
+        window.scrollTo(0, Math.max(0, targetY));
+    }
+
+    card.classList.remove('topic-flash');
+    void card.offsetWidth;
+    card.classList.add('topic-flash');
+    setTimeout(() => card.classList.remove('topic-flash'), 1000);
+}
+
 async function loadAndRenderTasks(userHistory = {}, submissions = []) {
     const container = document.getElementById('tasks-list-container');
     try {
         const data = JSON.parse(await apiGet('questions'));
         fillCategorySuggestions(data.categories);
-        let html = '';
+        let cardsHtml = '';
+        let navHtml = '';
         if (!data.categories || data.categories.length === 0) {
-            html = '<p>Пока нет ни одного вопроса.</p>';
+            cardsHtml = '<p>Пока нет ни одного вопроса.</p>';
         } else {
             const isAdmin = currentUser && currentUser.role === 'admin';
             data.categories.forEach((cat, catIndex) => {
-                html += `<h4 class="task-category-header">${cat.name}</h4>`;
-                html += '<ul class="tasks-list">';
+                const count = cat.questions.length;
+                cardsHtml += `<section class="topic-card" id="topic-card-${catIndex}">
+                    <header class="topic-card-head">
+                        <h3 class="topic-card-title">${escapeHtml(cat.name)}</h3>
+                        <span class="topic-card-meta">${count} ${questionsWord(count)}</span>
+                    </header>
+                    <div class="topic-card-body">
+                        <ul class="tasks-list topic-tasks">`;
+                navHtml += `<button type="button" class="topics-nav-item" data-topic-nav="${catIndex}" onclick="focusTopic(${catIndex})"><span class="topics-nav-name">${escapeHtml(cat.name)}</span><span class="topics-nav-count">${count}</span></button>`;
                 cat.questions.forEach((q, qIndexInCat) => {
                     let typeName = q.type === 'multiple_choice' ? "[Выбор]" : q.type === 'text_input' ? "[Текст]" : q.type === 'table_fill' ? "[Таблица]" : "[Картинка]";
                     let statusClass = "";
@@ -828,23 +873,25 @@ async function loadAndRenderTasks(userHistory = {}, submissions = []) {
                         }
                         statusClass = isCorrect ? "status-correct" : "status-wrong";
                     }
-                    html += `<li class="tasks-item ${statusClass}">`;
-                    html += `<div style="flex-grow:1; padding-left: 10px;"><span class="task-type-badge">${typeName}</span> ${q.text}</div>`;
-                    html += `<div style="display:flex; align-items:center; gap:10px; padding-right: 10px;">`;
-                    html += `<span class="task-points">${q.points} балл</span>`;
+                    cardsHtml += `<li class="tasks-item ${statusClass}">`;
+                    cardsHtml += `<div class="task-main"><span class="task-type-badge">${typeName}</span> <span class="task-text">${escapeHtml(q.text)}</span></div>`;
+                    cardsHtml += `<div class="task-side">`;
+                    cardsHtml += `<span class="task-points">${q.points} балл</span>`;
                     if (isAdmin) {
-                        html += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-warn">Изменить</button>`;
+                        cardsHtml += `<button onclick="editQuestion(${catIndex}, ${qIndexInCat})" class="btn-warn">Изменить</button>`;
                         if ((q.type === 'text_input' || q.type === 'table_fill' || q.type === 'image_labeling') && savedAns !== undefined) {
-                            html += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-info"><svg class="btn-icon"><use href="#i-search"></use></svg>Проверить</button>`;
+                            cardsHtml += `<button onclick="openQuestionModeration('${q.id}', '${q.type}')" class="btn-info"><svg class="btn-icon"><use href="#i-search"></use></svg>Проверить</button>`;
                         }
-                        html += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-danger">Удалить</button>`;
+                        cardsHtml += `<button onclick="deleteQuestion('${cat.id}', ${qIndexInCat})" class="btn-danger">Удалить</button>`;
                     }
-                    html += `</div></li>`;
+                    cardsHtml += `</div></li>`;
                 });
-                html += '</ul>';
+                cardsHtml += '</ul></div></section>';
             });
         }
-        container.innerHTML = html;
+        container.innerHTML = (!data.categories || data.categories.length === 0)
+            ? cardsHtml
+            : `<div class="topics-layout"><div class="topics-grid">${cardsHtml}</div><aside class="topics-nav"><h4 class="topics-nav-title">Темы</h4>${navHtml}</aside></div>`;
     } catch (e) {
         console.error(e);
         container.innerHTML = `<p style="color:red;">Ошибка загрузки списка: ${e.message}</p>`;
